@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Launch the adjacent hyper-electron for desktop, AppImage and unpacked builds.
+# On WSLg, hyper-start.mjs applies the shared hyper-ozone.mjs display policy.
+set -eu
+root=$(dirname -- "$(readlink -f -- "$0")")
+# Avoid starting Node for non-WSLg launches. The JS policy owns socket and flag selection.
+if [[ -n ${ELECTRON_RUN_AS_NODE:-} || -z ${WSL_DISTRO_NAME:-} || -z ${WAYLAND_DISPLAY:-} ]]; then
+  exec "$root/hyper-electron" "$@"
+fi
+ELECTRON_RUN_AS_NODE=1 exec "$root/hyper-electron" "$root/resources/bin/hyper-start.mjs" "$@"

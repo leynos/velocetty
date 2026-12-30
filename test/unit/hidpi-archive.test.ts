@@ -56,3 +56,29 @@ test('the repeat matrix covers all launches and uses the bounded host capture', 
     }
   }
 });
+
+test('the default Wayland report separates historical host and control evidence from the application rerun', async () => {
+  const control = z.object({changed: z.number(), rejected: z.boolean()});
+  const report = trial
+    .extend({
+      provenance: z.object({
+        hostAndControl: z.literal('Ibara 2026-12-28 02:00 UTC, packaged software Canvas'),
+        applicationOnlyRerun: z.literal('2e38dafa'),
+        matchingTrial: z.literal('packaged-wayland')
+      }),
+      control
+    })
+    .parse(await archive('default-wayland/report.json').json());
+  const recordedTrial = trial.extend({control: control.nullish()});
+  const {trials} = manifest
+    .extend({trials: z.record(z.string(), recordedTrial)})
+    .parse(await archive('manifest.json').json());
+  const matched = trials[report.provenance.matchingTrial];
+  const explicit = trial.parse(await archive('wayland/report.json').json());
+  expect(report.frames).toEqual(matched.frames);
+  expect(report.cells).toBe(explicit.cells);
+  expect(report.host).toEqual(explicit.host);
+  const hostBytes = await archive('wayland/host.png').arrayBuffer();
+  expect(report.host?.sha256).toBe(digest(Buffer.from(hostBytes)));
+  expect(report.control).toEqual(control.parse(matched.control));
+});

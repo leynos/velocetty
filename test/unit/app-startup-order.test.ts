@@ -1,7 +1,17 @@
 /** @file Pins the startup order that configuration initialization depends on. */
-import {expect, test} from 'bun:test';
+import {expect, mock, test} from 'bun:test';
+import {realpathSync} from 'node:fs';
 import fs from 'node:fs/promises';
+import {createRequire} from 'node:module';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+import {importFresh} from '../testUtils/import-fresh';
+import {registerModuleMock} from '../testUtils/mock-module';
+
+const appRequire = createRequire(fileURLToPath(new URL('../../app/updater.ts', import.meta.url)));
+const electronPath = realpathSync(appRequire.resolve('electron'));
+let startApplicationInstance = 0;
 
 /**
  * Reads a source file relative to the repository root.
@@ -49,6 +59,10 @@ test('both entry points start the application through the shared sequence', asyn
     const entrySource = await readSource(entryPath);
     expect(entrySource).toContain("from './startup.mjs'");
     expect(entrySource).toContain('startApplication');
+    expect(entrySource).toContain('shouldEnableDisplayDiagnostics(');
+    expect(entrySource).toContain('process.platform');
+    expect(entrySource).toContain('process.env.VELOCETTY_DISPLAY_DIAGNOSTICS');
+    expect(entrySource).toContain('displayDiagnostics');
   }
 });
 
@@ -62,7 +76,7 @@ test('the shipped entry point selects a sink but arms no lane instrumentation', 
   expect(shippedSource).not.toContain('VELOCETTY_E2E_PRESS_FILE');
   expect(shippedSource).toContain('createMarkerSink');
   expect(shippedSource).toContain("process.env.RUN_E2E === '1'");
-  expect(shippedSource).toContain('startApplication({markerSink})');
+  expect(shippedSource).toContain('startApplication({markerSink, displayDiagnostics})');
 
   const laneSource = await readSource('app/e2e-entry.mts');
   expect(laneSource).toContain('createMarkerSink');
@@ -142,3 +156,108 @@ test('the app module does not re-run configuration setup below its imports', asy
 
   expect(startSource).not.toMatch(/^\s*config\.setup\(\);/m);
 });
+
+/** Imports startup with its Electron and launch collaborators stubbed. */
+const loadStartupHarness = async () => {
+  mock.restore();
+  const observeFirstDisplay = mock(() => {});
+  const setup = mock(() => {});
+  const startMainProcess = mock(() => {});
+  const quit = mock(() => {});
+  const electronMock = () => ({app: {quit}});
+  const diagnosticsModule = () => ({observeFirstDisplay});
+
+  registerModuleMock('electron', electronMock);
+  registerModuleMock(electronPath, electronMock);
+  registerModuleMock('../../app/config.js', () => ({setup}));
+  registerModuleMock('../../app/start.js', () => ({startMainProcess}));
+  registerModuleMock('../../app/utils/display-diagnostics.js', diagnosticsModule);
+
+  startApplicationInstance += 1;
+  const startup = await importFresh<typeof import('../../app/startup.mts')>(
+    '../../app/startup.mts',
+    `startup_display_gate_${startApplicationInstance}`
+  );
+
+  return {observeFirstDisplay, startup};
+};
+
+test.serial('the pure display diagnostic policy accepts only opted-in Linux', async () => {
+  const {startup} = await loadStartupHarness();
+  const cases = [
+    {platform: 'linux', setting: '1', expected: true},
+    {platform: 'linux', setting: '0', expected: false},
+    {platform: 'linux', setting: undefined, expected: false},
+    {platform: 'win32', setting: '1', expected: false},
+    {platform: 'darwin', setting: '1', expected: false}
+  ] as const;
+
+  try {
+    for (const {platform, setting, expected} of cases) {
+      expect(startup.shouldEnableDisplayDiagnostics(platform, setting)).toBe(expected);
+    }
+  } finally {
+    mock.restore();
+  }
+});
+
+test.serial('startApplication honours the supplied display flag and imports the observer lazily', async () => {
+  const {observeFirstDisplay, startup} = await loadStartupHarness();
+
+  try {
+    await startup.startApplication({displayDiagnostics: false});
+    expect(observeFirstDisplay).not.toHaveBeenCalled();
+
+    await startup.startApplication({displayDiagnostics: true});
+    expect(observeFirstDisplay).toHaveBeenCalledTimes(1);
+
+    const startupSource = await readSource('app/startup.mts');
+    const gateIndex = indexOfOrThrow(startupSource, 'if (displayDiagnostics) {');
+    const dynamicImportIndex = indexOfOrThrow(startupSource, "await import('./utils/display-diagnostics.js')");
+    expect(dynamicImportIndex).toBeGreaterThan(gateIndex);
+  } finally {
+    mock.restore();
+  }
+});
+
+function setDiagnostics(value: string | undefined) {
+  if (value === undefined) delete process.env.VELOCETTY_DISPLAY_DIAGNOSTICS;
+  else process.env.VELOCETTY_DISPLAY_DIAGNOSTICS = value;
+}
+
+for (const entry of ['index', 'e2e-entry']) {
+  test.serial(`${entry} forwards only an explicit Linux diagnostics opt-in to startup`, async () => {
+    const original = Object.getOwnPropertyDescriptor(process, 'platform');
+    if (!original) throw new Error('Missing process platform');
+    const previous = process.env.VELOCETTY_DISPLAY_DIAGNOSTICS;
+    const {observeFirstDisplay, startup} = await loadStartupHarness();
+    try {
+      const start = mock(startup.startApplication);
+      registerModuleMock('../../app/startup.mjs', () => ({...startup, startApplication: start}));
+      registerModuleMock('../../app/config/paths.js', () => ({cfgPath: '', configTree: '', keybindingsPath: ''}));
+      registerModuleMock('../../app/config/e2e-shortcut-probe.js', () => ({startShortcutProbe: () => {}}));
+      registerModuleMock('../../app/config/e2e-shortcut-probe-ports.js', () => ({
+        createShortcutProbePorts: () => ({})
+      }));
+      for (const [platform, setting, enabled] of [
+        ['linux', undefined, false],
+        ['linux', '0', false],
+        ['win32', '1', false],
+        ['linux', '1', true]
+      ] as const) {
+        Object.defineProperty(process, 'platform', {...original, value: platform});
+        setDiagnostics(setting);
+        start.mockClear();
+        observeFirstDisplay.mockClear();
+        await importFresh(`../../app/${entry}.mts`, `diagnostics_${entry}_${platform}_${setting}`);
+        expect(start).toHaveBeenCalledTimes(1);
+        expect(start).toHaveBeenCalledWith(expect.objectContaining({displayDiagnostics: enabled}));
+        expect(observeFirstDisplay).toHaveBeenCalledTimes(enabled ? 1 : 0);
+      }
+    } finally {
+      Object.defineProperty(process, 'platform', original);
+      setDiagnostics(previous);
+      mock.restore();
+    }
+  });
+}

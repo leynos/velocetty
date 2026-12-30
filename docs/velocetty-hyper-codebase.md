@@ -3687,7 +3687,11 @@ flowchart TB
         SetEnvVars["Set Environment:<br/>HYPER_CLI=1<br/>ELECTRON_NO_ATTACH_CONSOLE=1"]
         RemoveRunAsNode["Remove<br/>ELECTRON_RUN_AS_NODE"]
         ResolvePaths["Resolve Positional Args<br/>to Absolute Paths"]
-        CheckPlatform{{"macOS<br/>Non-Verbose?"}}
+        CheckPlatform{{"Launch target"}}
+        LinuxLauncher["Packaged Linux hyper"]
+        Wslg{{"Local WSLg candidate?"}}
+        DisplayPolicy["hyper-start.mjs calls resolveDisplayLaunch"]
+        LinuxRuntime["hyper-electron"]
         SpawnOpen["spawn via<br/>'open -b co.zeit.hyper'"]
         SpawnElectron["spawn Electron<br/>Process Directly"]
         AppLaunched([App Launched])
@@ -3715,11 +3719,26 @@ flowchart TB
     SetEnvVars --> RemoveRunAsNode
     RemoveRunAsNode --> ResolvePaths
     ResolvePaths --> CheckPlatform
-    CheckPlatform -->|"Yes"| SpawnOpen
-    CheckPlatform -->|"No"| SpawnElectron
+    CheckPlatform -->|"macOS non-verbose"| SpawnOpen
+    CheckPlatform -->|"Other"| SpawnElectron
+    CheckPlatform -->|"Packaged Linux"| LinuxLauncher
+    LinuxLauncher --> Wslg
+    Wslg -->|"Yes"| DisplayPolicy
+    Wslg -->|"No"| LinuxRuntime
+    DisplayPolicy --> LinuxRuntime
+    LinuxRuntime --> AppLaunched
     SpawnOpen --> AppLaunched
     SpawnElectron --> AppLaunched
 ```
+
+The Linux desktop entry and CLI use the packaged `hyper` launcher. On WSLg,
+`hyper-start.mjs` clears Node mode, calls `resolveDisplayLaunch` from
+`build/linux/hyper-ozone.mjs`, then uses `process.execve` to run
+`hyper-electron`. The development runner uses the same display policy. A
+reachable local Wayland socket avoids scaling an X11 raster on HiDPI displays.
+Explicit backend choices take precedence. A failed socket probe leaves
+Electron's default selection intact. A fallback socket changes only the child's
+`WAYLAND_DISPLAY`. The runtime directory stays unchanged.
 
 ##### CLI commands summary
 
@@ -3730,7 +3749,7 @@ flowchart TB
 | `hyper list`               | List installed plugins       | Reads from config file                              |
 | `hyper search <query>`     | Search npm for plugins       | Queries npm registry                                |
 | `hyper docs <plugin>`      | Open plugin documentation    | Opens npm package page                              |
-| `hyper` (no args)          | Launch Velocetty application | Spawns Electron process                             |
+| `hyper` (no args)          | Launch Velocetty application | Uses the packaged launcher on Linux                 |
 
 ### 4.7 Sequence diagrams
 

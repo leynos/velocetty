@@ -1439,6 +1439,83 @@ command or keybinding behaviour:
   repeated evaluation, and parser edge cases such as empty expressions, stray
   operators, identifier variants, and string-escape handling.
 
+## Linux display selection
+
+The development runner and the packaged Linux launcher share
+`build/linux/hyper-ozone.mjs`. They append `--ozone-platform=wayland` before
+Electron starts only when all of the following hold.
+
+- The environment contains `WSL_DISTRO_NAME` and `WAYLAND_DISPLAY`. The X11
+  display is absent or local (`:0` or `:0.0`).
+- The Wayland socket path is absolute or relative to an absolute
+  `XDG_RUNTIME_DIR`. Each candidate must accept a connection within 500 ms.
+- If the default relative socket, `wayland-0`, is not reachable there, WSLg's
+  `/mnt/wslg/runtime-dir/wayland-0` is tried. After a successful connection,
+  the launcher sets `WAYLAND_DISPLAY` to the absolute socket path and leaves
+  `XDG_RUNTIME_DIR` intact. An inherited `WAYLAND_SOCKET` takes precedence over
+  paths, so the launcher skips both probes in that case.
+- This fallback does not apply to custom or absolute socket names, explicit
+  Ozone or headless switches before `--`, or remote X displays. Arguments after
+  `--` stay literal and do not override display selection.
+
+Node-mode commands bypass the launcher.
+
+Appended switches preserve the leading directory or informational argument. The
+Wayland switch is inserted before `--` when a literal suffix is present. The
+Linux packaging hook keeps the desktop entry at `/opt/Hyper/hyper` and moves
+the Electron binary beside it as `hyper-electron`. Package architecture checks
+should inspect that binary and verify that `hyper` is executable. The CLI in
+`resources/bin/hyper` still runs in Node mode and starts windows through the
+public entry point. The wrapper replaces itself with Electron, retaining its
+process ID and the existing sandbox options.
+
+The development runner passes arguments and a separate environment to
+electronmon. Both launchers emit the final failed socket probe as a bounded
+reason such as `ENOENT` or `timeout`. Paths and raw errors stay private. If the
+fallback connects, the initial failure is silent.
+
+Run `bun test test/unit/linux-launch.test.ts` for the socket, staging and
+argument contracts. For a packaged smoke test, use the
+[display diagnostics](users-guide.md#sharper-linux-text-on-windows-subsystem-for-linux)
+with the default, explicit X11 and headless launches. Compare the default with
+explicit Wayland on WSLg. Check that the terminal accepts keyboard input and
+clipboard paste, and verify the physical raster independently at native scale.
+A virtual X display alone cannot qualify WSLg.
+
+The opt-in `[velocetty-display]` record retains `backend` for existing
+consumers. It is Electron's Ozone switch value after startup.
+`requestedBackend` reads the launch arguments and is `auto` without a
+recognized switch. Electron may set its own switch after launch, so these
+fields can differ. Neither is an observed compositor backend. Use the
+[display probe](hidpi-baseline.md#collect-a-trial) to check X11 window
+ownership and Wayland buffer attachment before making a backend claim.
+
+### Packaged WSLg result on 28 December 2026
+
+The [default launch report](evidence/hidpi-5.3/default-wayland/report.json)
+records the earlier 02:00 UTC software Canvas trial on Ibara with Electron
+45.2.1 and xterm.js 5.3.0. Before this change, the
+[baseline](hidpi-baseline.md) selected XWayland by default. With the launcher
+and no explicit backend, the 800 × 400 window selected Wayland at scale 2, zoom
+1.2 and DPR 2.4. All three application frames were 1600 × 800. Their digests,
+the terminal cells and the Windows host capture matched the
+[explicit Wayland trial](evidence/hidpi-5.3/wayland/report.json). The 1472 ×
+600 terminal crop matched native pixels exactly. The doubled 1× control
+differed by 72,368 pixels. This comparison covers the terminal crop only.
+Window chrome and accelerated rendering require separate checks.
+
+The later packaged rerun at `2e38dafa` compared application frames only.
+Default and explicit Wayland matched the earlier application image. The host
+capture and doubled control in the linked report belong to the earlier trial.
+The launcher log records the selected switch. Use the bounded Wayland protocol
+and X11 window checks in the baseline procedure to verify the connection
+independently. Leave ambiguous results unqualified.
+
+In separate Xvfb trials, the packaged default and explicit X11 launches
+reported scale 1, zoom 1.2 and DPR 1.2 with the same terminal bounds. Both and
+the headless launch accepted keyboard input and a Ctrl+Shift+V paste into the
+disposable shell. These trials used a private clipboard.
+
 ## esbuild build pipeline and safeguards
 
 The repository now bundles with esbuild by default:

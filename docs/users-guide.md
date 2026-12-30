@@ -17,6 +17,76 @@
   - [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
   - [Settings tab architecture](settings-tab-architecture.md)
 
+## Sharper Linux text on Windows Subsystem for Linux
+
+For the change from XWayland and how to retain the old behaviour, see the
+[4.0.0 WSLg migration notes](migration-wslg.md).
+
+On Windows Subsystem for Linux with graphical support (WSLg), the desktop
+shortcut, packaged Linux application, `hyper` command and `bun run app` prefer
+native Wayland when the local Wayland socket accepts connections. This lets the
+compositor negotiate the display scale. No global `.wslgconfig` changes or
+forced scale factor are required. If WSLg's default `wayland-0` socket is not
+reachable through the inherited `XDG_RUNTIME_DIR`, the launcher checks
+`/mnt/wslg/runtime-dir/wayland-0` and passes the absolute socket path as
+`WAYLAND_DISPLAY` when it accepts a connection. This preserves the runtime
+directory for commands in the terminal. An inherited `WAYLAND_SOCKET` disables
+automatic socket selection. Explicit Ozone and headless switches keep their
+existing precedence.
+
+To select a backend for one launch, use one of the following commands.
+
+```sh
+hyper --ozone-platform=wayland
+hyper --ozone-platform=x11
+bun run app --ozone-platform=x11
+```
+
+Place the switch before a literal `--` argument separator. Text after `--` does
+not select the display backend.
+
+If the compositor disappears or rejects the Wayland protocol after accepting a
+connection, retry with X11. The launcher does not restart the application
+automatically. For automation, `--ozone-platform=headless` selects a display
+without a visible window.
+
+To check the first window, launch the application directly from a terminal.
+
+```sh
+VELOCETTY_DISPLAY_DIAGNOSTICS=1 /opt/Hyper/hyper
+```
+
+Look for a single `[velocetty-display]` line with `requestedBackend`, display
+scale, browser zoom and device pixel ratio (DPR). `requestedBackend` is `auto`
+when the launch passed no recognized Ozone switch. The legacy `backend` field
+reports Electron's switch value after startup; Electron may fill it in even
+when the launch omitted the switch. Neither field proves which display system
+drew the window. At display scale 2 and Linux zoom 1.2, expect a DPR near 2.4.
+These numbers alone cannot establish whether Windows enlarged the final image.
+The diagnostic line omits arguments, paths and terminal contents.
+
+### Confirm which display system drew the window
+
+For a direct check of the packaged build, use the
+[display probe](hidpi-baseline.md#collect-a-trial) from a matching checkout.
+Close existing instances and set `OUT` to a private evidence directory. With
+Bun, Bash, `jq` and `xprop` installed, run the following from the repository
+root.
+
+```sh
+export HIDPI_EXECUTABLE=/opt/Hyper/hyper
+bun test/replay/hidpi/run.ts "${OUT:?}/backend" default canvas
+jq '.window | {backend, x11, attached: .wayland.attached}' "$OUT/backend/report.json"
+```
+
+Use a fresh directory for each trial. The probe launches a synthetic terminal
+under a disposable profile. Read `window.backend` for the observed result. An
+X11 window owned by the application with no Wayland buffer attachment
+identifies X11. A Wayland buffer attachment with X11 ownership ruled out
+identifies Wayland. If the report says `unconfirmed`, check that `xprop` can
+query the display. A missing report or conflicting evidence leaves the backend
+unknown. The requested switch alone cannot settle that question.
+
 ## Where configuration lives
 
 Velocetty reads configuration from a Velocetty-named directory. A Hyper-named
