@@ -52,6 +52,14 @@ build leg without changing the product's cross-platform toolchain matrix.
 
 ## CSS modules conventions
 
+- `lib/containers/hyper.tsx` sets `--notification-font` on `#hyper` from
+  `uiFontFamily`. In `lib/components/notifications.module.css`, use
+  `var(--notification-font, inherit)` for the indicator so it follows the
+  configured interface font.
+- `sharesTerminalTitleRow(tabs, onMac)` takes the ordered tab descriptors and
+  a macOS flag. With one active terminal and Settings open, Linux and Windows
+  share the title row between the tabs and window controls. Keep the first
+  terminal row clickable without resizing the terminal when switching tabs.
 - Import local classes with typed CSS modules from component directories:
   `import * as styles from './<name>.module.css';`
 - Use `styles.<className>` through `className={styles.value}` and keep dynamic
@@ -59,13 +67,19 @@ build leg without changing the product's cross-platform toolchain matrix.
   unrelated modules.
 - Prefer static imports for `.module.css` inside the renderer pipeline, and
   keep them co-located with the component that owns the styles.
-- For PostCSS + Tailwind + daisyUI integration, keep Tailwind entrypoints in
-  `tailwind.config.ts` and preserve existing variable pipelines in `tokens/` and
-  `src/` style exports where still used.
+- Keep the Tailwind v4 entry point in `lib/tailwind.css`. Its
+  `@import "tailwindcss";` loads the framework. The build reads
+  `postcss.config.mjs` to load `@tailwindcss/postcss`.
 - In esbuild, keep renderer loaders split between
   `'.module.css': 'local-css'` and `'.css': 'css'`, and ensure `plugins`
   compose PostCSS transforms before CSS module scoping so shared token imports
-  remain stable.
+  remain stable. The renderer build awaits the PostCSS handler and restores
+  `local-css` after it transforms a CSS Module; otherwise the generated class
+  map disappears from JavaScript imports.
+- Tailwind v4 runs through `@tailwindcss/postcss`. A CSS Module using `@apply`
+  must begin with `@reference "tailwindcss";` so Tailwind can resolve utility
+  definitions without emitting a second global stylesheet. Check the emitted
+  `dist/app/renderer/bundle.css` for unresolved at-rules before packaging.
 - Preserve legacy global selectors only when an upstream plugin path depends on
   them, such as `:global(.tabs_list)` in `tabs.module.css`; document every new
   compatibility class at usage site.
@@ -1490,6 +1504,31 @@ fields can differ. Neither is an observed compositor backend. Use the
 [display probe](hidpi-baseline.md#collect-a-trial) to check X11 window
 ownership and Wayland buffer attachment before making a backend claim.
 
+### Check the window chrome
+
+Run the [window chrome probe](hidpi-chrome.md) for the window controls
+mentioned above. Use a Linux package with the CSS build from #449 and the
+launcher from #461. Install DejaVu Sans, DejaVu Serif, DejaVu Sans Mono,
+`xvfb-run`, and `xprop` (in `x11-utils` on Debian). The probe uses `xprop` to
+verify X11 window ownership. Point `HIDPI_EXECUTABLE` at the packaged entry
+point and run `test/replay/hidpi/chrome.ts` with Bun. Set `HIDPI_FORCE_SCALE`
+for synthetic trials. The six supported scales use independent title crops. At
+2× the enlargement control uses the committed 1× crop by default. Set
+`HIDPI_REFERENCE_1X` to use a matching 1× report directory instead. Use
+`HIDPI_CHROME_SETUP=rpc` only for layout checks. It bypasses keyboard shortcuts
+and cannot establish that they work.
+
+The packaged profile menu test in `test/e2e-deep/profile-menu.e2e.ts` opens a
+second tab and checks that the long title clips while the first menu item
+remains clickable below the strip. Run it with the deep suite.
+
+The [display decision](velocetty-design.md#linux-display-selection-on-wslg)
+applies to `build/linux/hyper-launch`, which starts the packaged executable, and
+`bin/run-app.mjs`, which starts the development runner.
+`build/linux/hyper-start.mjs` applies the shared socket policy before replacing
+the launcher with Electron. On Linux, `VELOCETTY_DISPLAY_DIAGNOSTICS=1` enables
+`app/utils/display-diagnostics.ts` for the first window only.
+
 ### Packaged WSLg result on 28 December 2026
 
 The [default launch report](evidence/hidpi-5.3/default-wayland/report.json)
@@ -2316,6 +2355,11 @@ Fast lane (required on pull requests):
   process group after 115 seconds and reaps detached Electron children before
   the 120-second test limit. CI archives `dist/tmp/root/test/baud-replay` on
   success and failure.
+- On macOS and Windows, CI also runs
+  `bun test test/e2e-native/window-state.e2e.test.ts` with `RUN_E2E=1`. Inspect
+  `test-results/native-chrome/` in the `native-chrome-<runner>` artefact for
+  focus, fullscreen, restoration and masked header captures. The upload runs
+  even after a failure, so the evidence may be partial.
 - Runs `test/e2e/terminal-restore.e2e.test.ts` with
   `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
   a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the
@@ -2402,8 +2446,15 @@ Deep lane (scheduled and release validation):
   output).
 - Retains full diagnostics on failures:
   stdout/stderr logs, renderer console logs, screenshots, and traces.
-- Runs in CI on Linux for scheduled checks, manual `workflow_dispatch`, and
-  pushes to `master` and `canary`.
+- On pull requests, the Linux job runs only the packaged CSS fidelity check.
+  Run `bun run test:e2e:prepare`, then run
+  `bun run test:e2e:deep:run renderer-css-fidelity` under `xvfb-run` with a
+  1280 × 1024, 24-bit display. The check includes the notification badge,
+  search typography, corner radii, keyboard focus and divider geometry. For
+  pixel comparisons, account for renderer zoom when converting CSS coordinates
+  to full-window image coordinates.
+- The full Linux suite runs on schedule, on manual `workflow_dispatch`, and
+  on pushes to `master` and `canary`.
 - Deep-lane failures on `master` and `canary` are release-blocking.
 
 For screen readers: The following sequence diagram shows fast-lane execution,
@@ -2603,6 +2654,9 @@ pattern has two layers:
    compatibility; new code should prefer the `useSearchBoxLabels` approach.
 
 ## Settings tab practice
+
+`SettingsView` uses `hasSeparateTabRow` to apply `settingsShifted` and move the
+panel below a separate tab row. On macOS the tabs share the title row.
 
 The settings tab is described in
 [settings-tab-architecture.md](settings-tab-architecture.md), and the decisions

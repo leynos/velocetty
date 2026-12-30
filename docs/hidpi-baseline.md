@@ -256,3 +256,6 @@ changed at 5,621 pixels, box drawing at [36, 120) at 9,616 and thin rules at
 missing glyphs for some CJK and emoji text. These software controls leave
 Windows composition, window chrome, icon fallback and native GPU comparisons
 open.
+
+See the [window chrome probe](hidpi-chrome.md) for title, menu, Settings and
+split-divider measurements across display scales.

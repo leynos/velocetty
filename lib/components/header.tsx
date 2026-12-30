@@ -3,6 +3,7 @@ import type React from 'react';
 import {forwardRef, useState} from 'react';
 
 import type {HeaderProps} from '../../typings/hyper';
+import {sharesTerminalTitleRow} from '../selectors/tab-strip';
 import {decorate, getTabsProps} from '../utils/plugins';
 
 import {orderWindowControlButtons, stopDoubleClickPropagation} from './header-controls';
@@ -18,6 +19,16 @@ type WindowControlButton = {
   onClick: () => void;
   className: string;
 };
+
+// A shared row already shows the terminal title in its tab. Keep the
+// window controls on their configured side and omit the duplicate title.
+function titleLayout({tabs, isMac}: HeaderProps, controlsOnLeft: boolean) {
+  if (sharesTerminalTitleRow(tabs, isMac)) {
+    return {sharedRow: controlsOnLeft ? 'left' : 'right', title: null};
+  }
+  const title = tabs.length === 1 && tabs[0].title ? tabs[0].title : 'Hyper';
+  return {sharedRow: undefined, title};
+}
 
 const Header = forwardRef(function Header(props: HeaderProps, ref: React.ForwardedRef<HTMLElement>) {
   const [headerMouseDownWindowX, setHeaderMouseDownWindowX] = useState<number>(0);
@@ -90,13 +101,9 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
 
   const {isMac} = props;
   const {borderColor} = props;
-  let title = 'Hyper';
-  if (props.tabs.length === 1 && props.tabs[0].title) {
-    // if there's only one tab we use its title as the window title
-    title = props.tabs[0].title;
-  }
   const {hambMenu, winCtrls} = getWindowHeaderConfig();
   const left = winCtrls === 'left';
+  const {sharedRow, title} = titleLayout(props, left);
   const maxButtonHref = props.maximized
     ? './renderer/assets/icons.svg#restore-window'
     : './renderer/assets/icons.svg#maximize-window';
@@ -128,6 +135,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
   return (
     <header
       className={`${styles.headerHeader} ${isMac ? styles.headerHeaderRounded : ''}`}
+      data-shared-row={sharedRow}
       onMouseDown={handleHeaderMouseDown}
       onMouseUp={() => globalThis.focusActiveTerm?.()}
       onDoubleClick={handleMaximizeClick}
@@ -151,7 +159,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
               </svg>
             </button>
           )}
-          <span className={styles.headerAppTitle}>{title}</span>
+          {title && <span className={styles.headerAppTitle}>{title}</span>}
           {winCtrls && (
             <div className={`${styles.headerWindowControls} ${left ? styles.headerWindowControlsLeft : ''}`}>
               {orderedWindowControlButtons.map((button) => (

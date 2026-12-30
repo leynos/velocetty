@@ -10,16 +10,11 @@ import type {ElectronApplication} from 'playwright';
 import {_electron} from 'playwright';
 import {createIsolatedE2EEnvironment} from '../../e2e/electron-e2e-helpers';
 import {configuration, launch} from './launch';
-import {execFile} from 'node:child_process';
-import {promisify} from 'node:util';
+import {lookup} from './xprop';
 import xterm from '../../../node_modules/xterm/package.json';
 
 const config = configuration(process.argv.slice(2), process.env);
 const {directory} = config;
-const lookup = async (id: number) => {
-  const result = await promisify(execFile)('xprop', ['-id', String(id), '_NET_WM_PID'], {timeout: 3000});
-  return result.stdout;
-};
 const save = (name: string, data: Buffer | string) => writeFile(path.join(directory, name), data, {flag: 'wx'});
 const saveJson = (name: string, data: unknown) => save(name, JSON.stringify(data, null, 2));
 

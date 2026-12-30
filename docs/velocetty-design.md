@@ -1922,6 +1922,17 @@ classDiagram
 
 
 
+## Linux display selection on WSLg
+
+The earlier default used XWayland, which can enlarge an already rasterized
+window. Prefer native Wayland on WSLg when the local socket accepts a
+connection so the compositor can negotiate the scale. Explicit Ozone and
+headless switches take precedence. For the default display, try
+`/mnt/wslg/runtime-dir/wayland-0` if the inherited socket is unreachable.
+Preserve the runtime directory. Leave selection to Electron if neither socket
+is reachable. See the
+[launcher flow](velocetty-hyper-codebase.md#46-cli-workflow).
+
 ## Host migration: Electron to Tauri
 
 
