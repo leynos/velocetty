@@ -59,6 +59,6 @@ await launch(
       xtermVersion: xterm.version
     });
     console.log(JSON.stringify(report));
-    assertControlRejected(report);
+    assertControlRejected(report, trial.reference);
   }
 );

@@ -133,6 +133,25 @@ test('snapshot, context and platform-font queries preserve browser state', async
   }
 });
 
+test('a failed probe read disposes its acquired browser handle', async () => {
+  const failure = new Error('probe read failed');
+  let disposed = false;
+  const page = z
+    .custom<Page>(() => true)
+    .parse({
+      evaluateHandle: async () => ({
+        evaluate: async () => {
+          throw failure;
+        },
+        dispose: async () => {
+          disposed = true;
+        }
+      })
+    });
+  await expect(snapshot(page)).rejects.toBe(failure);
+  expect(disposed).toBe(true);
+});
+
 class Context {
   constructor(private readonly lost: boolean) {}
   isContextLost() {

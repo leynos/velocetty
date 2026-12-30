@@ -1,9 +1,10 @@
 # Migrating WSLg launches to Wayland (4.0.0)
 
-Velocetty previously used XWayland by default on Windows Subsystem for Linux
-with graphical support (WSLg). Version 4.0.0 prefers native Wayland when its
-socket is available. This can change how text scales as a window moves between
-displays. Native Windows launches are unaffected.
+On the Ibara reference host, Velocetty previously selected XWayland by default
+under Windows Subsystem for Linux with graphical support (WSLg). Version 4.0.0
+prefers native Wayland when its socket is available. This can change how text
+scales as a window moves between displays. Native Windows launches are
+unaffected.
 
 No configuration changes are required. To retain XWayland for a launch, run
 `hyper --ozone-platform=x11`. To keep this choice for a shortcut, append

@@ -22,7 +22,7 @@ type MetadataRuntime = {
   };
 };
 
-function applicationDouble(runtime: MetadataRuntime) {
+function applicationDouble(runtime: MetadataRuntime, beforeEvaluate: () => void = () => {}) {
   let receivedInput: MetadataInput | undefined;
   const loads: string[] = [];
   const applicationValue = {
@@ -34,6 +34,7 @@ function applicationDouble(runtime: MetadataRuntime) {
       callback: (source: MetadataRuntime, input: MetadataInput) => Result,
       input: MetadataInput
     ) => {
+      beforeEvaluate();
       receivedInput = input;
       return callback(runtime, input);
     }
@@ -67,6 +68,36 @@ test('metadata forwards its explicit LANG input to the main-process callback', a
   expect(receivedInput()).toMatchObject({lang: 'C'});
   expect(loads).toEqual([rendererUtilsPath]);
   expect(result).toMatchObject({lang: 'C.UTF-8', viewport: [540, 380]});
+});
+
+test('metadata reads changing runtime values in one coherent evaluation', async () => {
+  let evaluation = 0;
+  const changing = {
+    ...runtime,
+    app: {
+      ...runtime.app,
+      getAppMetrics: () => [{memory: {workingSetSize: evaluation}}],
+      getLocale: () => `epoch-${evaluation}`
+    },
+    screen: {getPrimaryDisplay: () => ({size: {width: 640 + evaluation, height: 480}, scaleFactor: 1})},
+    BrowserWindow: {
+      getAllWindows: () => [{getContentSize: () => [540 + evaluation, 380], sessions: new Map()}]
+    }
+  };
+  const {application} = applicationDouble(changing, () => {
+    evaluation += 1;
+  });
+  const input = {rendererUtilsPath, lang: 'C.UTF-8'};
+  for (const expected of [1, 2]) {
+    const sample = await metadata(application, input);
+    expect(evaluation).toBe(expected);
+    expect(sample).toMatchObject({
+      locale: `epoch-${expected}`,
+      memory: [expected],
+      viewport: [540 + expected, 380],
+      display: {size: {width: 640 + expected, height: 480}}
+    });
+  }
 });
 
 test('metadata reports a named error when Electron has no BrowserWindow', async () => {

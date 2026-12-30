@@ -53,24 +53,31 @@ function readWayland(chunks: readonly string[]) {
   return evidence;
 }
 
-const chunkingCase = fc.array(protocolLine, {minLength: 1, maxLength: 8}).chain((lines) => {
-  const text = protocolText(lines);
-  return fc
-    .record({
-      split: fc.integer({min: 0, max: text.length}),
-      lengths: fc.array(fc.integer({min: 1, max: 257}), {minLength: 1, maxLength: 24})
-    })
-    .map(({split, lengths}) => ({
-      text,
-      split,
-      chunks: splitByLengths(text, lengths)
-    }));
-});
+// The other generated lines use scales 1–4, so this fact identifies the trial.
+const sentinel = fc.integer({min: 5, max: 9});
+const scaleFact = (value: number) => `wl_output@3.scale(${value})`;
+const chunkingCase = fc
+  .tuple(sentinel, fc.array(protocolLine, {minLength: 1, maxLength: 8}))
+  .chain(([value, lines]) => {
+    const text = protocolText([...lines, scaleFact(value)]);
+    return fc
+      .record({
+        split: fc.integer({min: 0, max: text.length}),
+        lengths: fc.array(fc.integer({min: 1, max: 257}), {minLength: 1, maxLength: 24})
+      })
+      .map(({split, lengths}) => ({
+        text,
+        value,
+        split,
+        chunks: splitByLengths(text, lengths)
+      }));
+  });
 
 test('Wayland facts do not depend on protocol stream chunk boundaries', () => {
   fc.assert(
-    fc.property(chunkingCase, ({text, split, chunks}) => {
+    fc.property(chunkingCase, ({text, value, split, chunks}) => {
       const expected = readWayland([text]);
+      expect(expected.scales.filter((entry) => entry > 4)).toEqual([value]);
       expect(readWayland([text.slice(0, split), text.slice(split)])).toEqual(expected);
       expect(readWayland(chunks)).toEqual(expected);
     }),
@@ -83,13 +90,15 @@ test('detached Wayland listeners stop recording generated later protocol lines',
     fc.property(
       fc.array(protocolLine, {minLength: 0, maxLength: 8}),
       fc.array(protocolLine, {minLength: 1, maxLength: 8}),
-      (beforeLines, afterLines) => {
+      sentinel,
+      (beforeLines, afterLines, value) => {
         const input = new PassThrough();
         const observation = observeWayland(input);
-        input.write(protocolText(beforeLines));
+        input.write(protocolText([...beforeLines, scaleFact(value)]));
         const before = observation.read();
+        expect(before.scales.filter((entry) => entry > 4)).toEqual([value]);
         observation.dispose();
-        input.write(protocolText(afterLines));
+        input.write(protocolText([...afterLines, scaleFact(10)]));
         expect(observation.read()).toEqual(before);
         expect(input.listenerCount('data')).toBe(0);
       }

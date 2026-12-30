@@ -265,6 +265,22 @@ const states = fc.record({
   scrollback: fc.nat(5000)
 });
 
+test('a short PTY write rejects before its acknowledgement', async () => {
+  const emissions: Emission[] = [];
+  await expect(
+    writeSchedule(
+      {chunks: [{offset: 0, length: 3, atMs: 0}], previousAtMs: 0},
+      {
+        now: () => 0,
+        sleep: async () => {},
+        write: () => 2,
+        emit: (sample) => emissions.push(sample)
+      }
+    )
+  ).rejects.toThrow('Short PTY write');
+  expect(emissions).toEqual([]);
+});
+
 test('fingerprints separate cell state, picture and incidental timing and segmentation', () => {
   fc.assert(
     fc.property(states, fc.string(), fc.nat(), writeSizes, (state, picture, elapsedMs, writes) => {
