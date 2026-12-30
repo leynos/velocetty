@@ -31,8 +31,10 @@ decoder, image quantization, adaptive layout and incremental drawing.
 The quiet shell keeps the mounted terminal available. This replay calls
 `term.write` directly. Its timings exclude the synthetic PTY driver in
 [#342](https://github.com/leynos/velocetty/issues/342), IPC and application
-output acknowledgements. Every recap update ends normally. For the separate
-[#350](https://github.com/leynos/velocetty/issues/350) recovery checks, see the
+output acknowledgements. The separate PTY replay below measures the shell
+writer and mounted parser paths. Every recap update ends normally. For the
+separate [#350](https://github.com/leynos/velocetty/issues/350) recovery
+checks, see the
 [abandoned update results](https://github.com/leynos/velocetty/blob/e6f2677e54641fde35111696a98a6b12804a63bb/docs/abandoned-update.md#packaged-linux-observations)
 in [PR #432](https://github.com/leynos/velocetty/pull/432). They cover delayed
 and withheld terminators, hidden and restored terminals and process exit.
@@ -53,6 +55,54 @@ Repeat with DOM on 6.0, Canvas and WebGL on 5.3, and Canvas, DOM and WebGL on
 5.5. Use matching builds and fresh output for each run. Supply renderer names
 in lower case. Each invocation runs at 15, 30 and 60 frames per second and once
 without a pacing timer. Append `--stress` for ten rounds of those four passes.
+
+## Replay through the PTY
+
+The [recap-v1 corpus](../test/replay/fixtures/recap-v1/manifest.json) uses the
+[#341](https://github.com/leynos/velocetty/issues/341) one-way fixture
+contract. Its committed 113,328-byte trace has two chunks and one SHA-256
+prefix checkpoint per frame. The first chunk enters the alternate screen; a
+unique OSC title marker after the final frame is the corpus sentinel. The
+offline fixture remains the independent cell oracle. A local checkout of
+`baud-to-the-bone` can validate the corpus with
+`bun src/cli.ts verify /path/to/velocetty/test/replay/fixtures/recap-v1`.
+
+Use matching packaged xterm.js 6 builds for WebGL and DOM. The launch checks
+the loaded xterm generation, renderer and application artefact digest. Each
+invocation drives the same trace through the
+[#342 PTY writer](../test/replay/pty.ts) at nominal 15, 30, 60 and unpaced
+schedules:
+
+```bash
+unset WAYLAND_DISPLAY
+xvfb-run -a bun test/replay/recap/pty-run.ts "$OUT" packaged "$APP" webgl 6.0
+xvfb-run -a bun test/replay/recap/pty-run.ts "$OUT_DOM" packaged "$APP" dom 6.0
+```
+
+For each frame, the runner sends the start and end byte ranges separately,
+waits for the parser, and compares the observed xterm write bytes and prefix
+SHA-256 with the corpus checkpoint. It records writer requests and emissions
+separately from those observed bytes. It resizes xterm to 28, 10 and 28 columns
+at frames 0, 8 and 16, then checks all nine rows, RGB colours, the final
+cursor, scroll position, wrap mode and synchronized-output release. The JSON
+report records the resize events, checkpoint states, observed times, delivered
+image hashes and the exact loaded artefact digest.
+
+The per-frame parser barriers, cell reads and reference captures delay the next
+submission. `rate` is a requested schedule, not an achieved frame rate. The PTY
+runner also captures compositor callbacks and matches completed frame images.
+Unmatched callbacks remain unclassified; the direct-write probe's separate
+split-paint controls provide the atomicity check. Neither probe measures
+monitor scan-out or an interactive media decoder.
+
+On Linux Xvfb with software rendering, one xterm.js 6 run per renderer
+delivered all 113,328 bytes at all 24 prefix checkpoints in each schedule.
+WebGL and DOM each presented 24 distinct completed frames in all four passes.
+The callback stream had four to six unmatched images per pass, retained for
+inspection in the per-rate JSON and PNG captures. These are correctness
+observations on a shared host, not frame-rate or native GPU qualifications. A
+packaged xterm.js 5.3 WebGL control also matched all byte and cell checkpoints,
+but it does not support the synchronized-output mode.
 
 ## Read the evidence
 

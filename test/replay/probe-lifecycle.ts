@@ -9,7 +9,7 @@ import type {Page} from 'playwright';
 import {installTerminalObserver} from '../testUtils/terminal-observer';
 import manifest from './fixtures/synthetic-v1/manifest.json';
 
-type WriteSample = {data: string; lag: number};
+type WriteSample = {data: string; lag: number; bytesHex?: string};
 export type Probe = {
   term: Terminal;
   inject: Terminal['write'];
@@ -165,7 +165,9 @@ export function publishProbeInPage(clock: ProbeClock) {
       return (chunk, callback) => {
         const started = this.readNow();
         const data = chunk instanceof Uint8Array ? new TextDecoder().decode(chunk) : chunk;
-        const sample = {data, lag: -1};
+        const bytes = chunk instanceof Uint8Array ? chunk : new TextEncoder().encode(chunk);
+        const bytesHex = Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+        const sample = {data, bytesHex, lag: -1};
         this.state.writes.push(sample);
         this.originalWrite.call(this.terminal, chunk, () => {
           sample.lag = this.readNow() - started;

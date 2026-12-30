@@ -5,5 +5,5 @@
  * their separate browser operations.
  */
 export {installProbe, publishProbeInPage, type ProbeClock, type ProbeUninstall} from './probe-lifecycle';
-export {snapshot, parsedThrough, countWrites, readFontOptions} from './probe-queries';
+export {snapshot, parsedThrough, deliveredBytes, countWrites, readFontOptions} from './probe-queries';
 export {resetProbe, corruptCell} from './probe-commands';

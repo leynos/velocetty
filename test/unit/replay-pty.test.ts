@@ -149,6 +149,20 @@ test('schedule delivery returns timing only and leaves locale reading to its cal
   expect(events).not.toContain(`read:${path.join('/profile', 'locale')}`);
 });
 
+test('a recap schedule uses its own byte cuts rather than the synthetic default', async () => {
+  const events: string[] = [];
+  const chunks = [{offset: 0, length: 2, atMs: 17}];
+  const commands = createPtyCommands(waits(events), defaultPtyTimeouts, chunks);
+  const result = await commands.deliverSchedule(fakePage(events), '/profile', Buffer.from('xy'), {
+    start: 0,
+    end: 2,
+    barrier: 'writer',
+    io: fakeFiles(events, JSON.stringify([{...chunks[0], sentMs: 17}]))
+  });
+  expect(result.requested).toEqual(chunks);
+  expect(result.emitted).toEqual([{...chunks[0], sentMs: 17}]);
+});
+
 test('the shipped timeouts retain the established replay limits', () => {
   expect(defaultPtyTimeouts).toEqual({
     rendererReadyMs: 45_000,

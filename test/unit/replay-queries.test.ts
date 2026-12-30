@@ -8,7 +8,7 @@ import path from 'node:path';
 import {z} from 'zod';
 import type {ElectronApplication, Page} from 'playwright';
 import {setupHappyDom} from '../testUtils/happy-dom';
-import {corruptCell, countWrites, parsedThrough, snapshot} from '../replay/probe';
+import {corruptCell, countWrites, deliveredBytes, parsedThrough, snapshot} from '../replay/probe';
 import {liveContexts} from '../replay/contexts';
 import {queryPlatformFonts, createFontSampleEvaluator, type FontSampleCdpSession} from '../replay/font-sample';
 import {metadata} from '../replay/metrics';
@@ -114,6 +114,7 @@ test('snapshot, context and platform-font queries preserve browser state', async
     expect(await snapshot(page)).toMatchObject({columns: 12, rows: 4});
     expect(await parsedThrough(page, 2)).toBe(true);
     expect(await parsedThrough(page, 3)).toBe(false);
+    expect(await deliveredBytes(page)).toBe('c3a9');
     expect(await countWrites(page)).toBe(2);
     expect(probe).toEqual(before);
     expect(await liveContexts(page)).toBe(0);

@@ -84,7 +84,7 @@ test('the injected browser clock measures writes and uninstall restores the term
     });
 
     expect(callbackCompleted).toBe(true);
-    expect(probe.writes).toEqual([{data: 'observed', lag: 3}]);
+    expect(probe.writes).toEqual([{data: 'observed', bytesHex: '6f62736572766564', lag: 3}]);
     const firstFrame = callbacks.get(1);
     expect(firstFrame).toBeDefined();
     firstFrame?.(999);
