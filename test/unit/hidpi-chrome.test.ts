@@ -3,6 +3,7 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {calibrateTitle, crop, physicalCrop} from '../replay/hidpi/chrome-raster';
+import {assertTitleStyle} from '../replay/hidpi/chrome-title';
 import {doubled} from '../replay/hidpi/raster';
 
 function strip(...values: number[]) {
@@ -64,4 +65,10 @@ test('adjacent fractional CSS boxes share both physical edges', () => {
     }),
     {numRuns: fastCheckRunCount()}
   );
+});
+
+test('a stable title still needs the expected CSS size independently of device scale', () => {
+  const style = {ancestors: [], font: 'DejaVu Sans', size: '12px'};
+  expect(() => assertTitleStyle(style)).not.toThrow();
+  expect(() => assertTitleStyle({...style, size: '13px'})).toThrow('12px');
 });
