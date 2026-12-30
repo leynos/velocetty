@@ -140,18 +140,18 @@ function paneDocument(queryTrace: QueryTrace, gl: FakeWebGL2RenderingContext, do
     className: 'xterm-text-layer',
     width: 1200,
     height: 640,
-    getBoundingClientRect: read(queryTrace, ReadOperation.CanvasBounds, {width: 600, height: 320, x: 0, y: 0}),
+    getBoundingClientRect: read(queryTrace, ReadOperation.CanvasBounds, {width: 600, height: 320, x: 21, y: 7}),
     getContext: forbid(queryTrace, WriteOperation.GetCanvasContext)
   };
   const screen = {
     getBoundingClientRect: () => {
       queryTrace.calls.push({operation: ReadOperation.ScreenBounds});
       return {
-        x: 0,
-        y: 0,
+        x: 17,
+        y: 10,
         width: 600,
         height: 320,
-        toJSON: () => ({x: 0, y: 0, width: 600, height: 320, top: 0, right: 600, bottom: 320, left: 0})
+        toJSON: () => ({x: 17, y: 10, width: 600, height: 320, top: 10, right: 617, bottom: 330, left: 17})
       };
     },
     querySelectorAll: (selector: QuerySelector) => {
@@ -265,6 +265,7 @@ test('inspectPane reads mounted renderer state without resizing, resetting or wr
     const result = await inspectPane(fixture.page);
     expect(result).toMatchObject({
       renderer: 'webgl',
+      canvases: [{offset: {x: 4, y: -3}}],
       drawingBuffers: [{width: 1200, height: 640}],
       logical: {width: 900, height: 600},
       dpr: 2,
