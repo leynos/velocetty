@@ -178,7 +178,11 @@ The reducer moves the existing leaf beside the destination's active pane and
 collapses the vacated split. The action focuses the moved session. Starting a
 shell or disposing of the original terminal here would lose running work. See
 `test/unit/tab-reorder.test.ts` for stale menu choices and
-`test/e2e-deep/send-pane.e2e.ts` for shell and terminal continuity.
+`test/e2e-deep/send-pane.e2e.ts` for shell and terminal continuity. The same
+test checks that a context-menu Copy action writes the selection captured from
+an inactive split pane. `app/ui/selection-copy.ts` binds that selection to the
+main-process clipboard callback; the native Copy role would copy the focused
+web contents instead.
 
 ## Command registry practice
 
@@ -873,8 +877,9 @@ The dispatcher reaches every surface that runs a command:
 
 - `createMenu(getLoadedPluginVersions, execCommand)` in `app/menus/menu.ts`
   passes it to the menu builders under `app/menus/menus/`.
-- `contextMenuTemplate(selection, execCommand)` in `app/ui/contextmenu.ts`
-  builds the shell and edit submenus over it.
+- `contextMenuTemplate(selection, execCommand, writeText)` in
+  `app/ui/contextmenu.ts` builds the shell and edit submenus and binds Copy to
+  the clicked pane's captured selection.
 
 `app/config/config-watch.ts` reports the keymaps marker through
 `emitKeymapsMarker(report, keymaps, marker)`. The applied keymaps arrive as a
