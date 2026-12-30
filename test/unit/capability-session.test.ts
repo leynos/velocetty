@@ -119,12 +119,14 @@ test('grid omits a blank single cell and keeps the wide glyph and its continuati
   ]);
 });
 
-test('a successful 5.3 capture checks cursor, detector summary and individual samples in order', async () => {
-  const reads: string[] = [];
-  await checkReports('5.3', {
+const reports = ['cursor.json', 'widths.json', 'samples.json'];
+
+function captureReports(reads: string[], invalid?: string) {
+  return checkReports('5.3', {
     failed: async () => false,
     read: async (file): Promise<JsonValue> => {
       reads.push(file);
+      if (file === invalid) return null;
       if (file === 'cursor.json') return {'0': baseline, '120': baseline, '960': baseline};
       if (file === 'widths.json')
         return {
@@ -139,5 +141,18 @@ test('a successful 5.3 capture checks cursor, detector summary and individual sa
       throw new Error(`Unexpected report ${file}`);
     }
   });
-  expect(reads).toEqual(['cursor.json', 'widths.json', 'samples.json']);
+}
+
+test('a successful 5.3 capture checks cursor, detector summary and individual samples in order', async () => {
+  const reads: string[] = [];
+  await captureReports(reads);
+  expect(reads).toEqual(reports);
 });
+
+for (const [index, invalid] of reports.entries()) {
+  test(`an invalid ${invalid} stops verification at that report`, async () => {
+    const reads: string[] = [];
+    await expect(captureReports(reads, invalid)).rejects.toThrow();
+    expect(reads).toEqual(reports.slice(0, index + 1));
+  });
+}

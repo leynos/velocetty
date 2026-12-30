@@ -51,6 +51,14 @@ test('retain copies only existing reports and diagnostics from the profile', asy
   for (const name of names) expect(files.get(path.join('out', name))).toBe(name);
 });
 
+test('a missing width report leaves no retained destination', async () => {
+  const {files, ports} = memoryPorts();
+  files.set(path.join('home', 'cursor.json'), '{}');
+  await createEvidence({destination: 'out', home: 'home'}, ports).retain();
+  expect(files.get(path.join('out', 'cursor.json'))).toBe('{}');
+  expect(files.has(path.join('out', 'widths.json'))).toBe(false);
+});
+
 test('concurrent work callbacks receive distinct evidence bound to each profile', async () => {
   const {files, ports} = memoryPorts();
   const work = capabilityWork(ports, async ({files: evidence, destination}) => {
