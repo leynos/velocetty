@@ -101,9 +101,11 @@ The replay then closes and reopens a split pane and checks that the old UID is
 gone. Each new pane selects its complete first record once, including any
 continuation rows when the PID and suffix wrap. The focus cycle uses xterm's
 text area because a mouse click would start a new selection. Every checkpoint
-checks the original selection and three ordered records against each pane's
-UID, including its final numbered sentinel. Removing a record and clearing a
-selection in copies of the final state must each fail the corresponding check.
+requires the complete set of surviving panes, including those in fallback. Only
+a recorded closure removes an expected owner. Each check compares the original
+selection and three ordered records against each pane's UID, including its
+final numbered sentinel. Removing a record and clearing a selection in copies
+of the final state must each fail the corresponding check.
 
 | Checkpoint         | Pane count | WebGL expectation | Additional state                                               |
 | ------------------ | ---------: | ----------------: | -------------------------------------------------------------- |
@@ -290,9 +292,9 @@ their corresponding WebGL runs. Both 6.0 DOM cases and both 6.0 WebGL cases
 lost all three selections when the second tab opened. The stress cases stopped
 at that checkpoint before the focus loop.
 
-The following matrix13 captures show the 6.0 migration alone, before the timer
-observation changes. Compare each UID's expected records and selection with its
-observed state when the new tab covers the splits.
+The following captures from matrix 13 show the 6.0 migration alone, before the
+timer observation changes. Compare each UID's expected records and selection
+with its observed state when the new tab covers the splits.
 
 | Trial        | Report                                           | Before covering the splits                                       | Covered splits                                                   |
 | ------------ | ------------------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------------------- |

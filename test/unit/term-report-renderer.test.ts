@@ -231,3 +231,23 @@ describe('Term runtime metrics flush behaviour', () => {
       });
     }));
 });
+
+test('the real renderer retry is owned once and cancelled on unmount', () =>
+  withTermTestHarness(({createTermInstance}) => {
+    const instance = createTermInstance('retry-owner');
+    instance.detachWebGLRenderer = mock(() => {});
+    instance.ensureCanvasRenderer = mock(() => {});
+    const cancel = spyOn(globalThis, 'clearTimeout');
+    try {
+      instance.onWebGLEvicted();
+      const timer = instance.webglRetryTimer;
+      expect(timer).not.toBeNull();
+      instance.scheduleDeterministicRendererRetry();
+      expect(instance.webglRetryTimer).toBe(timer);
+      instance.componentWillUnmount();
+      expect(cancel).toHaveBeenCalledWith(timer);
+      expect(instance.webglRetryTimer).toBeNull();
+    } finally {
+      cancel.mockRestore();
+    }
+  }));

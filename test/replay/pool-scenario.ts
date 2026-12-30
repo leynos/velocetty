@@ -182,7 +182,7 @@ async function driveScenario(probe: Probe, capture: Recorder, state: PoolRunStat
     const checkpoint = await capture(name, mounted);
     // Retain failed checkpoints for the report before enforcing their invariants.
     state.checkpoints.push(checkpoint);
-    verifyCheckpoint(checkpoint, policy, expected);
+    verifyCheckpoint({...checkpoint, closed: cleanup.map(({uid}) => uid)}, policy, expected);
     return checkpoint.panes;
   };
   await inspectDriver(probe, state, options);

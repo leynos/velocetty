@@ -137,7 +137,7 @@ export function verifyReacquisition(lost: PaneState, recovered: PaneState | unde
 
 /** For example, reject an unrecognized UID even when occupancy is correct. */
 export function verifyCheckpoint(
-  {name, panes}: {name: string; panes: PaneState[]},
+  {name, panes, closed = []}: {name: string; panes: PaneState[]; closed?: readonly string[]},
   policy: Policy,
   expected: ReadonlyMap<string, ExpectedPane>
 ) {
@@ -147,6 +147,12 @@ export function verifyCheckpoint(
     if (!owner) throw new Error('Unknown pane UID');
     verifyPane(pane, owner);
   }
+  // Preserve the full history for the report, including previously closed panes.
+  for (const uid of closed) verifyClosedPane(panes, uid);
+  verifySurvivors(
+    panes,
+    [...expected.keys()].filter((uid) => !closed.includes(uid))
+  );
 }
 
 /** For example, the three splits covered by the new tab must all be hidden and in fallback. */

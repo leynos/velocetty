@@ -359,7 +359,7 @@ test('pending retry closure settles both original survivors before checking thei
       },
       record: async (name) => {
         events.push(name);
-        verifyCheckpoint({name, panes: survivors}, policy, expected);
+        verifyCheckpoint({name, panes: survivors, closed: ['uid-3']}, policy, expected);
         return survivors;
       }
     });
@@ -379,4 +379,13 @@ test('loss at capacity preserves the oldest owner and rejects competing waiters'
   expect(recoveryTarget([pane(1), active], 2)).toBe(active);
   expect(() => recoveryTarget([pane(1), active, pane(3, 'dom')], 2)).toThrow('one pane per slot');
   expect(() => recoveryTarget([pane(1), pane(2)], 2)).toThrow('No active WebGL');
+});
+
+test('an over-cap checkpoint cannot drop the fallback owner even with both WebGL slots filled', () => {
+  const panes = [pane(1, 'canvas'), pane(2), pane(3)];
+  const expected = new Map(panes.map((state) => [state.uid, expectedPane(state)]));
+  verifyCheckpoint({name: 'over-cap', panes}, policy, expected);
+  expect(() => verifyCheckpoint({name: 'over-cap', panes: panes.slice(1)}, policy, expected)).toThrow(
+    'surviving pane UIDs'
+  );
 });
