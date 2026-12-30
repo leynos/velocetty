@@ -53,7 +53,7 @@ const registerTermModuleMocks = (transportMock: TransportMock, colorAlpha = 1) =
       }
     })
   }));
-  registerModuleMock('@xterm/xterm', () => ({Terminal: class {}}));
+  // Keep the real xterm constructor available to scrollbar and keyboard integration tests.
   registerModuleMock('@xterm/addon-fit', () => ({FitAddon: class {}}));
   registerModuleMock('@xterm/addon-image', () => ({ImageAddon: class {}}));
   registerModuleMock('@xterm/addon-ligatures', () => ({LigaturesAddon: class {}}));

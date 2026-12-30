@@ -637,12 +637,12 @@ codebase.
 
 ##### Description
 
-| Aspect                | Details                                                                                                                                           |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Overview**          | Full-featured terminal emulation powered by PTY (pseudo-terminal) sessions via node-pty and rendered through xterm.js with WebGL/DOM acceleration |
-| **Business Value**    | Provides the foundational terminal capability that all other features depend upon, enabling command-line workflows across all supported platforms |
-| **User Benefits**     | Fast, responsive terminal experience with hardware-accelerated rendering, configurable fonts, colours, and cursor styles                          |
-| **Technical Context** | `app/session.ts` manages PTY lifecycle; `app/session-data-batcher.ts` batches output at 16ms or 200 KiB to optimize IPC                           |
+| Aspect                | Details                                                                                                                                                          |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Overview**          | Full-featured terminal emulation powered by PTY (pseudo-terminal) sessions via node-pty and rendered through xterm.js with WebGL acceleration and a DOM fallback |
+| **Business Value**    | Provides the foundational terminal capability that all other features depend upon, enabling command-line workflows across all supported platforms                |
+| **User Benefits**     | Fast, responsive terminal experience with hardware-accelerated rendering, configurable fonts, colours, and cursor styles                                         |
+| **Technical Context** | `app/session.ts` manages PTY lifecycle; `app/session-data-batcher.ts` batches output at 16ms or 200 KiB to optimize IPC                                          |
 
 ##### Dependencies
 
@@ -3747,7 +3747,7 @@ sequenceDiagram
     participant Renderer as Renderer Process
     participant Middleware as Write Middleware
     participant Xterm as xterm.js
-    participant Renderer as WebGL/DOM
+    participant Display as WebGL/DOM
 
     User->>Shell: Type Command
     Shell->>PTY: Process Output
@@ -3765,8 +3765,8 @@ sequenceDiagram
     Note over Middleware: Route output and acknowledge parser progress
     
     Middleware->>Xterm: TerminalOutput.write() in source order
-    Xterm->>Renderer: Render terminal rows
-    Renderer->>User: Display Output
+    Xterm->>Display: Render terminal rows
+    Display->>User: Display Output
     
     Note over Middleware: Action still forwarded to reducers
     Middleware->>Renderer: Forward to Reducers

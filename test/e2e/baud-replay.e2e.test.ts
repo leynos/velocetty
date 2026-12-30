@@ -100,3 +100,21 @@ for (const mode of ['hidden', 'over-pool'] as const) {
     120_000
   );
 }
+
+replayTest(
+  'three real WebGL losses fall back to DOM and recover the terminal',
+  async () => {
+    const destination = path.resolve('dist/tmp/root/test/baud-replay/loss');
+    await runBounded([process.execPath, 'test/replay/run.ts', destination, 'loss']);
+    const report = await readFile(path.join(destination, 'loss.json'), 'utf8');
+    const webgl = {contexts: 1, domRows: 0};
+    const dom = {contexts: 0, domRows: 1};
+    const cycle = {
+      before: expect.objectContaining({start: webgl, end: webgl}),
+      during: expect.objectContaining({start: dom, end: dom}),
+      after: expect.objectContaining({start: webgl, end: webgl})
+    };
+    expect(JSON.parse(report)).toEqual([cycle, cycle, cycle]);
+  },
+  120_000
+);

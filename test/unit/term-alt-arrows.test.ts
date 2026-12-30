@@ -10,8 +10,6 @@ import darwin from '../../app/keymaps/darwin.json';
 import {createKeybindingBinder, type MousetrapLike} from '../../lib/command-dispatch/inbound/keybinding';
 import {withTermTestHarness} from '../testUtils/term-harness';
 
-// Save the package constructor before the component harness stubs heavy add-ons and xterm.
-const InstalledTerminal = Terminal;
 const arrows = [
   ['left', 37, 'D'],
   ['up', 38, 'A'],
@@ -102,7 +100,7 @@ async function checkAdmission(textarea: HTMLTextAreaElement, sent: string[], adm
 test('unclaimed arrows emit the Alt modifier while admitted shortcuts do not reach the PTY', () =>
   withTermTestHarness(async ({createTermInstance}) => {
     const pane = createTermInstance('alt-arrows');
-    const terminal = new InstalledTerminal({cols: 20, rows: 4});
+    const terminal = new Terminal({cols: 20, rows: 4});
     const host = document.createElement('div');
     document.body.append(host);
     const sent: string[] = [];

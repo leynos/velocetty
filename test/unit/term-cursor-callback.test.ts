@@ -13,6 +13,7 @@ function cursorSource() {
   grid.getBoundingClientRect = () => new globalThis.window.DOMRect(0, 0, 800 * zoom, 480 * zoom);
   const active = {cursorX: 80, cursorY: 20, baseY: 30, viewportY: 27};
   const listeners = new Set<() => void>();
+  const scrollListeners = new Set<() => void>();
   const term = {
     element,
     cols: 80,
@@ -22,6 +23,10 @@ function cursorSource() {
     onResize: ignore,
     onData: ignore,
     onBell: ignore,
+    onScroll(listener: () => void) {
+      scrollListeners.add(listener);
+      return {dispose: () => scrollListeners.delete(listener)};
+    },
     onCursorMove(listener: () => void) {
       listeners.add(listener);
       return {dispose: () => listeners.delete(listener)};
@@ -34,7 +39,8 @@ function cursorSource() {
       zoom = scale;
       for (const notify of listeners) notify();
     },
-    listeners
+    listeners,
+    scrollListeners
   };
 }
 
@@ -43,7 +49,7 @@ test('a plug-in receives the visible cursor cell at the current scale until Term
     const pane = createTermInstance<{props: object; setupTerminalEventListeners(): void; componentWillUnmount(): void}>(
       'cursor'
     );
-    const {term, searchAddon, move, listeners} = cursorSource();
+    const {term, searchAddon, move, listeners, scrollListeners} = cursorSource();
     const onCursorMove = mock(() => {});
     Object.assign(pane.props, {onResize() {}, onCursorMove});
     Object.assign(pane, {term, searchAddon, termRef: term.element});
@@ -69,9 +75,14 @@ test('a plug-in receives the visible cursor cell at the current scale until Term
       term.buffer.active.viewportY++;
       move(1);
       expect(replacement).toHaveBeenCalledTimes(1);
+      term.buffer.active.viewportY++;
+      for (const scroll of scrollListeners) scroll();
+      expect(replacement).toHaveBeenCalledTimes(2);
+      expect(replacement).toHaveBeenLastCalledWith(expect.objectContaining({row: 22, y: 440}));
       expect(onCursorMove).toHaveBeenCalledTimes(4);
     } finally {
       pane.componentWillUnmount();
     }
     expect(listeners.size).toBe(0);
+    expect(scrollListeners.size).toBe(0);
   }));
