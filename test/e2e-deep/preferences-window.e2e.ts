@@ -39,6 +39,20 @@ async function openPreferences(app: ElectronApplication, windowIndex: number) {
   }, windowIndex);
 }
 
+async function openTerminalPreferences(app: ElectronApplication, page: Page) {
+  // Intercept only the native selection. The right click and popup owner come from Electron.
+  await app.evaluate(({Menu}) => {
+    const popup = Menu.prototype.popup;
+    Menu.prototype.popup = function (options) {
+      Menu.prototype.popup = popup;
+      const item = this.items.find((entry) => entry.label === 'Preferences...');
+      if (!options?.window || !item?.click) throw new Error('Missing terminal menu owner or Preferences');
+      item.click(item, options.window, {});
+    };
+  });
+  await page.locator('.xterm-screen').first().click({button: 'right'});
+}
+
 async function assertUnchangedWindow(app: ElectronApplication, page: Page, windowCount: number, terminalCount: number) {
   await expect(settingsTab(page)).toBeVisible();
   await expect(page.locator('input[type="search"]')).toBeFocused();
@@ -81,6 +95,13 @@ test('Preferences targets its window, reuses Settings, and preserves live termin
     await expect(settingsTab(first)).toHaveCount(1);
     await expect(terminalTabs(first)).toHaveCount(originalCount);
     await returnToTerminal(second);
+    await second.keyboard.press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,');
+    await assertUnchangedWindow(app, second, 2, secondCount);
+    await returnToTerminal(second);
+    await openTerminalPreferences(app, second);
+    await assertUnchangedWindow(app, second, 2, secondCount);
+    await returnToTerminal(second);
+    expect(await processIds(app)).toEqual(both);
     // Deliver the first window's queued command after the second took focus.
     await app.evaluate(({BrowserWindow}, command) => {
       const [source] = BrowserWindow.getAllWindows().toSorted((left, right) => left.id - right.id);
