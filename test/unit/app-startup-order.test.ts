@@ -241,6 +241,7 @@ for (const entry of ['index', 'e2e-entry']) {
       }));
       for (const [platform, setting, enabled] of [
         ['linux', undefined, false],
+        ['linux', '0', false],
         ['win32', '1', false],
         ['linux', '1', true]
       ] as const) {
