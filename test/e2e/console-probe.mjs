@@ -14,7 +14,7 @@ const inlineProbe = `(() => {
   document.head.append(sentinel);
   sentinel.remove();
 })()`;
-const consoleProbe = 'console.warn("probe warning"); console.error("probe failure")\n//# sourceURL=console-probe.js';
+const consoleProbe = 'console.warn("probe warning"); console.error("probe\\nfailure")\n//# sourceURL=console-probe.js';
 const probe = process.argv.includes('csp') ? inlineProbe : consoleProbe;
 
 app.once('browser-window-created', (_event, window) => {

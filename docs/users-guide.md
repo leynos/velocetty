@@ -267,26 +267,23 @@ see the [plug-in migration guide](migration-renderer-csp.md).
 
 ### Custom CSS
 
-Put terminal and application styling rules in the `css` configuration key. The
-`termCSS` key has no effect at the root or in a profile. Velocetty warns once
-when any value contains more than whitespace, including a comment. Move the
-rules to `css` and clear `termCSS` in every profile and at the root to reset
-the warning.
+Use `css` for terminal and application styles. Velocetty ignores `termCSS` at
+the root and in profiles. It warns once per run while any value contains more
+than whitespace, even a comment. Restarting repeats the warning. Move the rules
+to `css` and clear all `termCSS` values. Adding one back triggers a new
+warning, even in the same run.
 
 Supported selectors are `#hyper`, `.fullScreen`, `.term_fit`, `.term_term`,
 `.term_active` and `.term_wrapper`. Upstream xterm owns the `.xterm*` classes.
-Other generated names may change. Remove retired selectors named in a warning
-from global or profile CSS. For a named plug-in, update it or contact its
-author. The warning shows up to five names and returns when findings change. It
-does not change the rules. Escaped names may go undetected. See
-[the 4.0.0 CSS migration guide](migration-custom-css.md) for replacement
-selectors and plug-in changes.
-
-The warning lists the first five names in alphabetical order. To check the
-rest, compare your stylesheet with the
+Other generated names may change. Warnings list up to five retired names
+alphabetically and recur when findings change. They leave CSS intact. Compare
+the stylesheet with the
 [full list of retired classes](migration-custom-css.md#all-retired-class-names).
-A name in a declaration value can also trigger a warning. Check that it is a
-selector before removing it.
+Escaped names may go undetected. Check for matches in declaration values
+before removing selectors from global or profile CSS. Update affected plug-ins
+or contact their authors. See the
+[4.0.0 CSS migration guide](migration-custom-css.md) for replacements and
+plug-in changes.
 
 | Retired group   | Migration                                                         |
 | --------------- | ----------------------------------------------------------------- |

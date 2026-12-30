@@ -576,11 +576,12 @@ audio. Disposal invalidates outstanding reads and ignores queued callbacks.
 
 For each profile, `deliverRendererConfig` calls `reportRuntimeDecorations` in
 `app/plugin-css-advice.ts` through the bound observer. It compares CSS before
-and after each decorator without rerunning stateful plug-ins. Delivered
+and after each decorator without rerunning stateful plug-ins. Delivered hook
 findings override inspection until redelivery, profile removal or plug-in
-unload. Warnings rearm when no profile reports the hook. Cached reads and
-configuration queries leave findings unchanged and send no warnings. Reporter
-failure produces a bounded diagnostic without interrupting delivery.
+unload. Legacy classes still reflect inspection. Warnings rearm when no profile
+reports the hook. Cached reads and configuration queries leave findings intact
+and send no warnings. Reporter failure produces a bounded diagnostic without
+interrupting delivery.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list

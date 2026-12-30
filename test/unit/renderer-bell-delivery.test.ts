@@ -9,7 +9,7 @@ import {loadConfig, reloadConfig} from '../../lib/actions/config';
 import {initializeRendererConfig} from '../../lib/bootstrap/renderer-bootstrap';
 import {makeParsedConfig} from '../testUtils/config-watch-harness';
 
-type PendingAudio = ReturnType<typeof Promise.withResolvers<string | null>>;
+type PendingAudio = ReturnType<typeof Promise.withResolvers<string | null>> & {url: string};
 type Dispatch = Readonly<{kind: 'load' | 'reload'; config: configOptions}>;
 
 function soundConfig(overrides: Partial<configOptions> = {}): configOptions {
@@ -80,16 +80,16 @@ test('switching to silence cancels a pending bell load', async () => {
 
 test('a newer same-url delivery keeps the loaded bell and rejects its stale read', async () => {
   const pending = Promise.withResolvers<string | null>();
-  let requests = 0;
+  const requests: string[] = [];
   const loaded = soundConfig({bellSound: 'base64,READY'});
   const next = soundConfig({bellSound: null, css: '.updated{}'});
-  const renderer = startRenderer([loaded, next], () => {
-    requests++;
+  const renderer = startRenderer([loaded, next], (url) => {
+    requests.push(url);
     return pending.promise;
   });
 
   renderer.deliver();
-  expect(requests).toBe(1);
+  expect(requests).toEqual(['bell.wav']);
   expect(renderer.dispatches[1]?.config.bellSound).toBe('base64,READY');
 
   pending.resolve('STALE');
@@ -116,42 +116,50 @@ async function settleAudio(
 ) {
   const before = dispatches.length;
   const request = requests.shift();
-  if (event === 'resolve') request?.resolve('AAA');
+  if (event === 'resolve') request?.resolve(request.url);
   else request?.reject(new Error('read failed'));
   await new Promise<void>((resolve) => setImmediate(resolve));
   const publishes = request !== undefined && request === active;
   expect(dispatches).toHaveLength(before + Number(publishes));
-  if (publishes) expect(dispatches.at(-1)?.config.bellSound).toBe(event === 'resolve' ? 'base64,AAA' : null);
+  if (publishes) expect(dispatches.at(-1)?.config.bellSound).toBe(event === 'resolve' ? `base64,${request.url}` : null);
+}
+
+function bellTrial() {
+  const configs = [soundConfig()];
+  const requests: PendingAudio[] = [];
+  const renderer = startRenderer(configs, (url) => {
+    const request = {...Promise.withResolvers<string | null>(), url};
+    requests.push(request);
+    return request.promise;
+  });
+  let current: PendingAudio | undefined = requests.at(0);
+  expect(current?.url).toBe('bell.wav');
+  function deliver(index: number, enabled: boolean, disposed: boolean) {
+    const before = renderer.dispatches.length;
+    const bellSoundURL = index + '.wav';
+    configs.push(soundConfig({css: String(index), bell: enabled ? 'SOUND' : false, bellSoundURL}));
+    renderer.deliver();
+    current = enabled ? requests.at(-1) : undefined;
+    if (enabled && !disposed) expect(current?.url).toBe(bellSoundURL);
+    expect(renderer.dispatches).toHaveLength(before + Number(!disposed && !enabled));
+  }
+  return {renderer, requests, deliver, active: () => current};
 }
 
 test('only the latest live delivery may publish asynchronous audio', async () => {
   const steps = fc.array(fc.constantFrom('sound', 'silence', 'resolve', 'reject', 'dispose'), {maxLength: 24});
   await fc.assert(
     fc.asyncProperty(steps, async (events) => {
-      const configs = [soundConfig()];
-      const requests: PendingAudio[] = [];
-      const renderer = startRenderer(configs, () => {
-        const request = Promise.withResolvers<string | null>();
-        requests.push(request);
-        return request.promise;
-      });
-      let current: PendingAudio | undefined = requests[0];
+      const {renderer, requests, deliver, active} = bellTrial();
       let disposed = false;
       for (const [index, event] of events.entries()) {
-        const before = renderer.dispatches.length;
         if (event === 'dispose') {
           disposed = true;
           renderer.dispose();
         } else if (['sound', 'silence'].includes(event)) {
-          const enabled = event === 'sound';
-          configs.push(
-            soundConfig({css: String(index), bell: enabled ? 'SOUND' : false, bellSoundURL: index + '.wav'})
-          );
-          renderer.deliver();
-          current = enabled ? requests.at(-1) : undefined;
-          expect(renderer.dispatches).toHaveLength(before + Number(!disposed && !enabled));
+          deliver(index, event === 'sound', disposed);
         } else {
-          await settleAudio(event, requests, disposed ? undefined : current, renderer.dispatches);
+          await settleAudio(event, requests, disposed ? undefined : active(), renderer.dispatches);
         }
       }
       renderer.dispose();

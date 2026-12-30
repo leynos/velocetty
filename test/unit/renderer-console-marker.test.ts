@@ -9,6 +9,16 @@ test('formats an error from the structured console event', () => {
   );
 });
 
+test('keeps multiline diagnostics in one marker', () => {
+  const event = {
+    level: 'error',
+    sourceId: 'a\rb',
+    lineNumber: 2,
+    message: 'first\r\nsecond\nthird\u2028fourth'
+  } as const;
+  expect(rendererConsoleErrorMarker(event)).toBe('[e2e][renderer-error] a b:2 first second third fourth');
+});
+
 for (const level of ['info', 'warning', 'debug'] as const) {
   test(`ignores ${level} messages`, () => {
     expect(rendererConsoleErrorMarker({level, message: 'noise', lineNumber: 7, sourceId: 'app.js'})).toBeNull();

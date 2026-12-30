@@ -1315,51 +1315,27 @@ Implementation detail:
 
 ### Plugin packaging and installation
 
-
-
 Backend responsibilities:
 
-
-
 - Install plugins (download bundle, verify, store).
-
 - Maintain a plugin index (manifest metadata, enabled state).
-
 - Expose plugin manifests and entrypoints to the frontend.
-
-
 
 Storage location (under config directory):
 
-
-
 ```text
-
 plugins/
-
 ├── index.json5
-
 ├── com.example.git-branch/
-
 │   ├── manifest.json5
-
 │   └── dist/plugin.js
-
 └── ...
-
 ```
 
-
-
 The TS currently stores plugins as npm packages in a `plugins/node_modules/`
-
 directory.[^techspec] This design intentionally moves away from “arbitrary npm
-
 module with Node access” and towards a web-safe bundle model, which aligns with
-
 remote UI requirements.
-
-
 
 ### Plugin runtime
 
@@ -1370,73 +1346,43 @@ the inspection command. It runs at startup, on configuration and plug-in
 changes and after window hooks. The lexical scanner matches class tokens
 against the retired-hook registry. The advisory reporter returns decisions to
 the command for delivery. In `app/start.ts`, `bindRendererConfigObserver`
-connects `deliverRendererConfig` to the caller-owned reporter. The CSS actually
-delivered supersedes inspection for that profile and decorator until replaced
-or removed. Remote and IPC queries read a cached snapshot without reporting. The
+connects `deliverRendererConfig` to the caller-owned reporter. Delivery
+overrides retired-hook findings for that profile and decorator until replaced
+or removed. Legacy class findings still come from inspection. Remote and IPC
+queries read a cached snapshot without reporting. The
 [migration guide](migration-custom-css.md) lists the supported hooks.
 
 #### Loading plug-ins
 
-
-
 Frontend loads enabled plugins using dynamic import of their `dist/plugin.js`
-
 entrypoint.
-
-
 
 Plugin entrypoint contract:
 
-
-
 ```ts
-
 export interface PluginContext {
-
 &nbsp; commands: {
-
 &nbsp;   registerCommand: <TArgs, TResult>(
-
 &nbsp;     def: CommandDefinition<TArgs, TResult>,
-
 &nbsp;     handler: (args: TArgs, api: PluginApi) => Promise<TResult> | TResult,
-
 &nbsp;   ) => void;
-
 &nbsp; };
-
 &nbsp; keybindings: {
-
 &nbsp;   registerKeybindings: (bindings: Omit<Keybinding, "source">\[]) => void;
-
 &nbsp; };
-
 &nbsp; tabs: {
-
 &nbsp;   registerDecorationProvider: (provider: TabDecorationProvider) => void;
-
 &nbsp; };
-
 &nbsp; settings: {
-
 &nbsp;   get: <T>(path: string) => T | undefined;
-
 &nbsp;   set: (path: string, value: unknown) => Promise<void>;
-
 &nbsp; };
-
 &nbsp; // Narrow API for UI prompts, logging, etc.
-
 &nbsp; ui: {
-
 &nbsp;   showNotification: (n: { title: string; message?: string; level: "info" | "warn" | "error" }) => void;
-
 &nbsp;   quickPick: (items: string\[], opts?: { placeholder?: string }) => Promise<string | undefined>;
-
 &nbsp; };
-
 }
-
 ```
 
 

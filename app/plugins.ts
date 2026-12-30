@@ -505,6 +505,7 @@ function decorateEntity(
       try {
         res = plugin[key](decorated);
       } catch (error) {
+        capture?.(decorated);
         notify('Plugin error!', `"${plugin._name}" when decorating ${key}`, {
           category: 'thrown',
           error,
@@ -514,7 +515,6 @@ function decorateEntity(
       }
       if (acceptsDecoration(res, type)) {
         decorated = res;
-        capture?.(decorated);
       } else {
         // The user-facing text names the plugin and hook; the log records only
         // the bounded category, because a plugin's name may be user data.
@@ -523,6 +523,7 @@ function decorateEntity(
           operation: 'plugin-decoration'
         });
       }
+      capture?.(decorated);
     }
   });
 

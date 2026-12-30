@@ -16,11 +16,31 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
     async () => {
       const profile = await createIsolatedE2EEnvironment();
       try {
+        const profiles = [
+          {name: 'default', config: {}},
+          {name: 'work', config: {fontSize: 26}}
+        ];
+        const configDir = path.join(profile.velocettyConfigDir, 'plugins/local/theme');
+        await profile.seedFile({configDir, fileName: 'package.json', contents: '{"version":"1.0.0"}'});
+        await profile.seedFile({
+          configDir,
+          fileName: 'index.js',
+          contents: `exports.decorateConfig = config => {
+            if (config.fontSize !== 26) return {...config, css: config.css + '.tabs_nav{}'};
+            if (process.env.TEST_DECORATOR === 'mutate') {
+              config.css += '.header_headerRounded{}';
+              throw new Error('mutated');
+            }
+            if (process.env.TEST_DECORATOR === 'throw') throw new Error('failed');
+            if (process.env.TEST_DECORATOR === 'invalid') return null;
+            return {...config, css: config.css + '.header_header{}'};
+          };`
+        });
         const save = (fontSize: number) =>
           profile.seedFile({
             configDir: profile.velocettyConfigDir,
             fileName: 'config.json5',
-            contents: JSON.stringify({config: {css, fontSize}, plugins: [], localPlugins: []})
+            contents: JSON.stringify({config: {css, fontSize, profiles}, plugins: [], localPlugins: ['theme']})
           });
         await save(14);
         await copyFile('test/e2e/css-warning-entry.mjs', 'dist/app/css-warning-entry.mjs');
@@ -52,6 +72,25 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
           const warnings = await app.evaluate(() => globalThis.cssWarnings);
           expect(warnings).toEqual(before);
           if (warnings.length > 0) expect(warnings[0]).toContain('.tab_tab');
+          const deliver = (name: string, mode = '') =>
+            app.evaluate(
+              ({app}, {name, mode}) => {
+                process.env.TEST_DECORATOR = mode;
+                const config = app.plugins.deliverRendererConfig(name);
+                return [config.css, app.plugins.getDeprecatedConfig().theme?.retiredHooks];
+              },
+              {name, mode}
+            );
+          const both = ['header_header', 'tabs_nav'];
+          expect(await deliver('default')).toEqual([css + '.tabs_nav{}', both]);
+          for (const mode of ['throw', 'invalid']) {
+            expect(await deliver('work')).toEqual([css + '.header_header{}', both]);
+            expect(await deliver('work', mode)).toEqual([css, ['tabs_nav']]);
+          }
+          expect(await deliver('work', 'mutate')).toEqual([
+            css + '.header_headerRounded{}',
+            ['header_headerRounded', 'tabs_nav']
+          ]);
         } finally {
           await app.close();
         }

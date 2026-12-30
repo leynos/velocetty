@@ -216,19 +216,23 @@ test('changed findings warn again and unloading a plug-in rearms its warning', (
   ]);
 });
 
-test('a failed decoration is reported by the command and does not block the next plug-in', () => {
-  const {getDeprecatedConfig, notices} = start(
-    load({
-      broken: {
-        decorateConfig: () => {
-          throw new Error('private');
-        }
-      },
-      legacy: {decorateConfig: (config) => ({...config, css: '.x-screen{}'})}
-    })
-  );
-  expect(getDeprecatedConfig()).toEqual({legacy: {css: ['x-screen'], retiredHooks: []}});
-  expect(notices).toEqual([['Plugin error!', '"broken" has encountered an error. Check Developer Tools for details.']]);
+test('a throwing decorator retains its CSS mutation and does not block the next plug-in', () => {
+  const broken: CssPlugin = {
+    decorateConfig(config) {
+      config.css += '.tab_tab{}';
+      throw new Error('private');
+    }
+  };
+  const legacy: CssPlugin = {decorateConfig: (config) => ({...config, css: '.x-screen{}'})};
+  const {getDeprecatedConfig, notices} = start(load({broken, legacy}));
+  expect(getDeprecatedConfig()).toEqual({
+    broken: {css: [], retiredHooks: ['tab_tab']},
+    legacy: {css: ['x-screen'], retiredHooks: []}
+  });
+  expect(notices).toEqual([
+    ['Plugin error!', '"broken" has encountered an error. Check Developer Tools for details.'],
+    ['Plugin warning: broken', `Retired CSS selectors: .tab_tab. See ${guide}`]
+  ]);
   const messages: unknown[][] = [];
   warnPluginCss({legacy: {css: ['x-screen']}}, (...fields) => messages.push(fields));
   expect(messages).toEqual([['Warning: "legacy" plugin uses some deprecated CSS classes (x-screen).']]);
