@@ -149,6 +149,31 @@ test('schedule delivery returns timing only and leaves locale reading to its cal
   expect(events).not.toContain(`read:${path.join('/profile', 'locale')}`);
 });
 
+test('a resumed recap range uses the custom byte cuts and preceding deadline', async () => {
+  const events: string[] = [];
+  const previous = {offset: 0, length: 2, atMs: 17};
+  const next = {offset: 2, length: 3, atMs: 42};
+  const emissions = [{...next, sentMs: 43}];
+  const io = fakeFiles(events, JSON.stringify(emissions));
+  const requests: unknown[] = [];
+  const commands = createPtyCommands(waits(events), defaultPtyTimeouts, [previous, next]);
+  const result = await commands.deliverSchedule(fakePage(events), '/profile', Buffer.from('abcde'), {
+    start: 2,
+    end: 5,
+    barrier: 'writer',
+    io: {
+      ...io,
+      writeFile: async (destination, data) => {
+        if (destination === path.join('/profile', 'requests')) requests.push(JSON.parse(data.toString()));
+        await io.writeFile(destination, data);
+      }
+    }
+  });
+  expect(requests).toEqual([{chunks: [next], previousAtMs: 17}]);
+  expect(result.requested).toEqual([next]);
+  expect(result.emitted).toEqual(emissions);
+});
+
 test('the shipped timeouts retain the established replay limits', () => {
   expect(defaultPtyTimeouts).toEqual({
     rendererReadyMs: 45_000,

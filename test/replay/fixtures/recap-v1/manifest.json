@@ -1,0 +1,389 @@
+{
+  "schemaVersion": 1,
+  "id": "recap-v1",
+  "sourceRevision": "codex-recap-4c4bec5c-original-cell-fixture-v1",
+  "licence": "Apache-2.0",
+  "redistribution": "permitted",
+  "kind": "one_way",
+  "rawBytes": {
+    "path": "trace.bin",
+    "length": 113328,
+    "sha256": "5c0c78f18657a907a10be548c8a9d30e5352af8470660d7bdc441eb3055a725e"
+  },
+  "geometry": {
+    "columns": 28,
+    "rows": 9
+  },
+  "terminalCapabilities": ["alternate-screen", "autowrap", "synchronized-output", "true-colour", "utf8"],
+  "seed": 352,
+  "clock": {
+    "origin": "2026-01-01T00:00:00.000Z",
+    "tickMs": 1
+  },
+  "inputEvents": [],
+  "chunks": [
+    {
+      "offset": 0,
+      "length": 5905,
+      "atMs": 0
+    },
+    {
+      "offset": 5905,
+      "length": 80,
+      "atMs": 0
+    },
+    {
+      "offset": 5985,
+      "length": 5891,
+      "atMs": 16
+    },
+    {
+      "offset": 11876,
+      "length": 80,
+      "atMs": 16
+    },
+    {
+      "offset": 11956,
+      "length": 5891,
+      "atMs": 33
+    },
+    {
+      "offset": 17847,
+      "length": 80,
+      "atMs": 33
+    },
+    {
+      "offset": 17927,
+      "length": 5891,
+      "atMs": 50
+    },
+    {
+      "offset": 23818,
+      "length": 80,
+      "atMs": 50
+    },
+    {
+      "offset": 23898,
+      "length": 5891,
+      "atMs": 66
+    },
+    {
+      "offset": 29789,
+      "length": 80,
+      "atMs": 66
+    },
+    {
+      "offset": 29869,
+      "length": 5891,
+      "atMs": 83
+    },
+    {
+      "offset": 35760,
+      "length": 80,
+      "atMs": 83
+    },
+    {
+      "offset": 35840,
+      "length": 5891,
+      "atMs": 100
+    },
+    {
+      "offset": 41731,
+      "length": 80,
+      "atMs": 100
+    },
+    {
+      "offset": 41811,
+      "length": 5891,
+      "atMs": 116
+    },
+    {
+      "offset": 47702,
+      "length": 80,
+      "atMs": 116
+    },
+    {
+      "offset": 47782,
+      "length": 2137,
+      "atMs": 133
+    },
+    {
+      "offset": 49919,
+      "length": 80,
+      "atMs": 133
+    },
+    {
+      "offset": 49999,
+      "length": 2140,
+      "atMs": 150
+    },
+    {
+      "offset": 52139,
+      "length": 80,
+      "atMs": 150
+    },
+    {
+      "offset": 52219,
+      "length": 2139,
+      "atMs": 166
+    },
+    {
+      "offset": 54358,
+      "length": 80,
+      "atMs": 166
+    },
+    {
+      "offset": 54438,
+      "length": 2136,
+      "atMs": 183
+    },
+    {
+      "offset": 56574,
+      "length": 80,
+      "atMs": 183
+    },
+    {
+      "offset": 56654,
+      "length": 2137,
+      "atMs": 200
+    },
+    {
+      "offset": 58791,
+      "length": 80,
+      "atMs": 200
+    },
+    {
+      "offset": 58871,
+      "length": 2140,
+      "atMs": 216
+    },
+    {
+      "offset": 61011,
+      "length": 80,
+      "atMs": 216
+    },
+    {
+      "offset": 61091,
+      "length": 2139,
+      "atMs": 233
+    },
+    {
+      "offset": 63230,
+      "length": 80,
+      "atMs": 233
+    },
+    {
+      "offset": 63310,
+      "length": 2136,
+      "atMs": 250
+    },
+    {
+      "offset": 65446,
+      "length": 80,
+      "atMs": 250
+    },
+    {
+      "offset": 65526,
+      "length": 5891,
+      "atMs": 266
+    },
+    {
+      "offset": 71417,
+      "length": 81,
+      "atMs": 266
+    },
+    {
+      "offset": 71498,
+      "length": 5891,
+      "atMs": 283
+    },
+    {
+      "offset": 77389,
+      "length": 81,
+      "atMs": 283
+    },
+    {
+      "offset": 77470,
+      "length": 5891,
+      "atMs": 300
+    },
+    {
+      "offset": 83361,
+      "length": 81,
+      "atMs": 300
+    },
+    {
+      "offset": 83442,
+      "length": 5891,
+      "atMs": 316
+    },
+    {
+      "offset": 89333,
+      "length": 81,
+      "atMs": 316
+    },
+    {
+      "offset": 89414,
+      "length": 5891,
+      "atMs": 333
+    },
+    {
+      "offset": 95305,
+      "length": 81,
+      "atMs": 333
+    },
+    {
+      "offset": 95386,
+      "length": 5891,
+      "atMs": 350
+    },
+    {
+      "offset": 101277,
+      "length": 81,
+      "atMs": 350
+    },
+    {
+      "offset": 101358,
+      "length": 5891,
+      "atMs": 366
+    },
+    {
+      "offset": 107249,
+      "length": 81,
+      "atMs": 366
+    },
+    {
+      "offset": 107330,
+      "length": 5891,
+      "atMs": 383
+    },
+    {
+      "offset": 113221,
+      "length": 107,
+      "atMs": 383
+    }
+  ],
+  "expectedCheckpoints": [
+    {
+      "id": "recap-00",
+      "byteOffset": 5985,
+      "prefixSha256": "f9d27574909c3e24a76bb4674741228c0294b86ef4fcfe9fffd67959442c031c"
+    },
+    {
+      "id": "recap-01",
+      "byteOffset": 11956,
+      "prefixSha256": "24ecb794efbbd98ee53edecf2a8f40397002baa1a2202992df6faf9cedac1f8b"
+    },
+    {
+      "id": "recap-02",
+      "byteOffset": 17927,
+      "prefixSha256": "e76e6eeb56443340192e32030b8a4f2a9f0bcfe0352501976fb90c949edceab6"
+    },
+    {
+      "id": "recap-03",
+      "byteOffset": 23898,
+      "prefixSha256": "83dbc82e01f9944173d71004bda256e9948b5d5ff77bd18f0d094d24f2f7c128"
+    },
+    {
+      "id": "recap-04",
+      "byteOffset": 29869,
+      "prefixSha256": "4c2ae3acd24225a8b66f281bae2302bd5e2c1ded1feb0bc23c9780a15c6fac88"
+    },
+    {
+      "id": "recap-05",
+      "byteOffset": 35840,
+      "prefixSha256": "cfa770f421c64d1ee21d776e78af118b96a6876b7a26239090abb3befc5945e0"
+    },
+    {
+      "id": "recap-06",
+      "byteOffset": 41811,
+      "prefixSha256": "86353d559e7e910ff3b41c51c7646c59c5ba32fb12abf3afbd0746731a4cdb45"
+    },
+    {
+      "id": "recap-07",
+      "byteOffset": 47782,
+      "prefixSha256": "17bc5a4ec089448b0d74f4cea6a605692d036fa5d917608d5d4f8618f66b5f1e"
+    },
+    {
+      "id": "recap-08",
+      "byteOffset": 49999,
+      "prefixSha256": "ed5c37827136586e6f857b8dc8bd22bafe86d7b858ff37589ccf1227a51d023b"
+    },
+    {
+      "id": "recap-09",
+      "byteOffset": 52219,
+      "prefixSha256": "af88471962c7f7e8d2ed252d7219b7f5b3c3215915e3f951e4b1efe1e79433ee"
+    },
+    {
+      "id": "recap-10",
+      "byteOffset": 54438,
+      "prefixSha256": "a0795e3e9cf302ff790f98624a782230b9ef54e823cce6b16d507690ca70bde3"
+    },
+    {
+      "id": "recap-11",
+      "byteOffset": 56654,
+      "prefixSha256": "5b8cae62afcff79d62fbaccd3585ba03a0352bc36bf8db49737f650fcba0520f"
+    },
+    {
+      "id": "recap-12",
+      "byteOffset": 58871,
+      "prefixSha256": "aab2b5ccf80ac95f072ed4986e4977944243bea616673275aca70408e1d87501"
+    },
+    {
+      "id": "recap-13",
+      "byteOffset": 61091,
+      "prefixSha256": "92ac5a9153da93826c18b814d19723e09b77c56e7914e709141f4b4d7846d99c"
+    },
+    {
+      "id": "recap-14",
+      "byteOffset": 63310,
+      "prefixSha256": "6b6a50ff080578b782b31b03f817c1dd348ac4ffea319aab10ec9b7b46253f35"
+    },
+    {
+      "id": "recap-15",
+      "byteOffset": 65526,
+      "prefixSha256": "a08d7396bb4267165aad17b55c4961a1d1c5521f6b616c30fe2b909cfc9d57a1"
+    },
+    {
+      "id": "recap-16",
+      "byteOffset": 71498,
+      "prefixSha256": "fc5c5cdc55547937621f532ef0698af7b41716b7140b2ea67247e7dcffc0dbe9"
+    },
+    {
+      "id": "recap-17",
+      "byteOffset": 77470,
+      "prefixSha256": "eda22bc73bd8774d529feba8922658e3c4773faeff7642416b089fb563b23d58"
+    },
+    {
+      "id": "recap-18",
+      "byteOffset": 83442,
+      "prefixSha256": "3d1d19404e81753449d2f88ae497cc7d5d236884e8e8117a6e796fe020af73d2"
+    },
+    {
+      "id": "recap-19",
+      "byteOffset": 89414,
+      "prefixSha256": "af5f0042a67df034aa3b720e14f42385108016807383e4c91beb4f45d3df014a"
+    },
+    {
+      "id": "recap-20",
+      "byteOffset": 95386,
+      "prefixSha256": "38291f44e3081c57acc72c2c0e08f2ac4e02176318ceda1696a4c855c5f059e2"
+    },
+    {
+      "id": "recap-21",
+      "byteOffset": 101358,
+      "prefixSha256": "991b82b014211b58bf02f15d6d3680a2a47c623938a7ec730fbe07f31f9f33d7"
+    },
+    {
+      "id": "recap-22",
+      "byteOffset": 107330,
+      "prefixSha256": "45f67e56651386602842c6a875c4d6284d94ab13aca5c3e12a8140e9e14cf123"
+    },
+    {
+      "id": "recap-23",
+      "byteOffset": 113328,
+      "prefixSha256": "5c0c78f18657a907a10be548c8a9d30e5352af8470660d7bdc441eb3055a725e"
+    }
+  ],
+  "finalSentinel": "BAUD-RECAP-FINAL-8C72"
+}

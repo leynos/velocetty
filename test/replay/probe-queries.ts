@@ -54,13 +54,28 @@ export function snapshot(page: Page) {
 /** Example: parsedThrough(page, 21) checks acknowledged UTF-8 bytes. */
 export async function parsedThrough(page: Page, offset: number) {
   const count = await withProbe(page, ({writes}) => {
-    const text = writes
+    return writes
       .filter((sample) => sample.lag >= 0)
-      .map((sample) => sample.data)
-      .join('');
-    return new TextEncoder().encode(text).length;
+      .reduce(
+        (total, sample) => total + (sample.bytesHex?.length ?? new TextEncoder().encode(sample.data).length * 2) / 2,
+        0
+      );
   });
   return count >= offset;
+}
+
+/** Return parsed bytes. Example: deliveredBytes(page) returns 'c3a9' for UTF-8 é. */
+export function deliveredBytes(page: Page) {
+  return withProbe(page, ({writes}) =>
+    writes
+      .filter((sample) => sample.lag >= 0)
+      .map(
+        (sample) =>
+          sample.bytesHex ??
+          Array.from(new TextEncoder().encode(sample.data), (byte) => byte.toString(16).padStart(2, '0')).join('')
+      )
+      .join('')
+  );
 }
 
 /** Example: countWrites(page) observes delivery during a screenshot. */

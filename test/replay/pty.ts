@@ -22,7 +22,11 @@ type ScheduleRange = Readonly<{
 }>;
 
 /** Example: createPtyCommands(waits).prepare(page, home, null, io) prepares a replay pane. */
-export function createPtyCommands(waits: PtyWaitPorts, timeouts: PtyTimeouts = defaultPtyTimeouts) {
+export function createPtyCommands(
+  waits: PtyWaitPorts,
+  timeouts: PtyTimeouts = defaultPtyTimeouts,
+  schedule: readonly Request[] = manifest.chunks
+) {
   async function waitForParser(page: Page, offset: number) {
     await waits.condition(() => parsedThrough(page, offset), timeouts.parserMs, 'Parser checkpoint timed out');
   }
@@ -40,8 +44,8 @@ export function createPtyCommands(waits: PtyWaitPorts, timeouts: PtyTimeouts = d
 
   async function deliverSchedule(page: Page, home: string, trace: Buffer, range: ScheduleRange) {
     const {start, end, io} = range;
-    const requested = cuts(manifest.chunks, start, end);
-    const previousAtMs = previousDeadline(manifest.chunks, start);
+    const requested = cuts(schedule, start, end);
+    const previousAtMs = previousDeadline(schedule, start);
     const reply = await sendRequests({
       page,
       home,

@@ -31,6 +31,7 @@ export type {RuntimeCapabilities} from './filmstrip-build-identity';
 export type Probe = Pick<ProbeArguments, 'destination' | 'revision' | 'rounds'> & {
   page: Page;
   app: Awaited<ReturnType<typeof _electron.launch>>;
+  home: string;
   actual: Renderer;
   build: BuildIdentity;
 };
@@ -98,7 +99,16 @@ export async function runProbe(options: ProbeArguments, work: (probe: Probe) => 
         const build = await ports.identifyBuild({app, page, entry, expectedGeneration: options.revision});
         const actual = await ports.detectRenderer(page);
         requireRendererMatch(renderer, actual, `Unexpected renderer ${actual}`);
-        await work({page, app, destination, actual, revision: build.xterm.generation, rounds: options.rounds, build});
+        await work({
+          page,
+          app,
+          home: profile.tempHome,
+          destination,
+          actual,
+          revision: build.xterm.generation,
+          rounds: options.rounds,
+          build
+        });
       } finally {
         await uninstall();
       }
