@@ -5,8 +5,8 @@ import type {WebSocket} from 'ws';
 import type {IPty} from 'node-pty';
 import type {TerminalSize} from '../../../lib/transport';
 import {ptyInput} from './pty-input';
-import {stopPty} from './shutdown';
-import {acknowledgeInput, outputWindow} from './output';
+import {ownPty} from './shutdown';
+import {acknowledgeInput, outputWindow, watchTail} from './output';
 import {decode} from './protocol';
 
 const spawn = loadPtySpawn(path.resolve('app'));
@@ -23,7 +23,8 @@ function openShell(size: TerminalSize) {
 /** Example: one admitted socket gets one fresh shell only after its open frame. */
 export function attachSession(socket: WebSocket, session: string) {
   let terminal: IPty | undefined;
-  let opened = false;
+  let owner: ReturnType<typeof ownPty> | undefined;
+  let flow: ReturnType<typeof watchTail> | undefined;
   let writer: ReturnType<typeof ptyInput> | undefined;
   let stopped: Promise<void> | undefined;
 
@@ -31,17 +32,19 @@ export function attachSession(socket: WebSocket, session: string) {
     if (stopped) return stopped;
     writer?.close();
     writer = undefined;
-    const child = terminal;
+    flow?.dispose();
+    flow = undefined;
     terminal = undefined;
-    stopped = child ? stopPty(child) : Promise.resolve();
+    stopped = owner?.stop() ?? Promise.resolve();
     socket.terminate();
     return stopped;
   }
-  const output = outputWindow({socket, session, current: () => terminal, stop});
+  const output = outputWindow({socket, session, current: () => flow, stop});
   function start(size: TerminalSize) {
-    if (opened) throw new Error('Duplicate open');
-    opened = true;
+    if (owner) throw new Error('Duplicate open');
     terminal = openShell(size);
+    owner = ownPty(terminal);
+    flow = watchTail(terminal, owner.running);
     writer = ptyInput(terminal, (count) => acknowledgeInput(socket, session, count), stop);
     terminal.onData((chunk) => {
       if (terminal) void output.append(chunk);
@@ -50,6 +53,8 @@ export function attachSession(socket: WebSocket, session: string) {
       if (!terminal) return;
       writer?.close();
       writer = undefined;
+      flow?.dispose();
+      flow = undefined;
       terminal = undefined;
       void output.finish(event.exitCode);
     });

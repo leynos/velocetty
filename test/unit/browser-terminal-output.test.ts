@@ -1,6 +1,6 @@
 /** @file Verify non-aligned output stalls and bounded input acknowledgements. */
 import {expect, test} from 'bun:test';
-import {acknowledgeInput, outputWindow} from '../browser-terminal/service/output';
+import {acknowledgeInput, outputWindow, watchTail} from '../browser-terminal/service/output';
 import {decode, initialCredit} from '../browser-terminal/service/protocol';
 
 test('a crossing PTY chunk pauses the pane and drains before exit', async () => {
@@ -53,4 +53,31 @@ test('a slow consumer cannot queue unbounded input acknowledgements', () => {
     }
   };
   expect(() => acknowledgeInput(socket, 'B', 1)).toThrow('Credit backlog full');
+});
+
+test('a stalled reader resumes after the leader exits without new credit', async () => {
+  const events: string[] = [];
+  let alive = true;
+  const flow = watchTail(
+    {
+      pause() {
+        events.push('pause');
+      },
+      resume() {
+        events.push('resume');
+      }
+    },
+    () => alive
+  );
+  try {
+    flow.pause();
+    flow.pause();
+    alive = false;
+    await Bun.sleep(60);
+    expect(events).toEqual(['pause', 'resume']);
+    flow.pause();
+    expect(events.at(-1)).toBe('resume');
+  } finally {
+    flow.dispose();
+  }
 });

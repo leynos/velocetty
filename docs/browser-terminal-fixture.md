@@ -154,8 +154,11 @@ replayed.
   up to 64 KiB in flight in each direction. A paste can also fill a further 64
   KiB of pending input. A larger event than the combined remaining budget
   closes the pane before sending any of that event. The PTY pauses at 64 KiB
-  pending output, with a further 64 KiB reserved for the crossing chunk. The
-  two panes have independent budgets.
+  pending output. It reserves another 64 KiB for the crossing chunk and 64 KiB
+  for the final kernel tail, for a hard cap of 192 KiB pending per pane. While
+  paused, the launcher checks the shell every 20 ms. It resumes reading when
+  the shell exits so node-pty's 200 ms close timeout does not discard the tail
+  under normal scheduling.
 - Credit (4) carries an unsigned 32-bit count. The browser acknowledges
   output when xterm completes its write. The host acknowledges input after the
   Linux PTY accepts the bytes. Excess credit or queue overflow ends the
@@ -169,9 +172,11 @@ the master descriptor exposed by node-pty 1.1 to count accepted bytes. A
 non-blocking write retries on `EAGAIN`. Recheck that adapter when updating
 node-pty. The input credit measures kernel acceptance, not shell processing.
 
-The live shutdown probe keeps a shell and a foreground child running through a
-graceful stop. The launcher waits 400 ms before escalation and up to a further
-second for exit. It checks the Linux session, terminal and start time before
-signalling. The identity check and signal are separate operations. Processes
-that detach from the session or controlling terminal are outside this cleanup
-boundary. A shutdown timeout is reported as a failure.
+The live shutdown probe sends SIGTERM to a disposable launcher, both with a
+resistant shell and after normal shell exit with a resistant child. The
+launcher waits 400 ms before escalation and up to a further second for exit. It
+records the leader at spawn. It checks Linux session ID, process ID and start
+time before signalling. Losing the controlling terminal on shell exit does not
+change session ownership. The identity check and signal are separate
+operations. Processes that leave the session are outside this cleanup boundary.
+A shutdown timeout is reported as a failure.

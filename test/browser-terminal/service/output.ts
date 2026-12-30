@@ -31,8 +31,7 @@ export function outputWindow({socket, session, current, stop}: Sink) {
     if (!closed) updateFlow();
   }
   function updateFlow() {
-    // Drain a final kernel-buffered tail even after credit runs out. Pausing
-    // immediately loses those bytes when node-pty closes an exited shell.
+    // Leave room for one crossing chunk and the final kernel-buffered tail.
     if (pending.length >= initialCredit) current()?.pause();
     else current()?.resume();
     if (exitCode !== undefined && pending.length === 0) {
@@ -49,7 +48,7 @@ export function outputWindow({socket, session, current, stop}: Sink) {
 
   function append(chunk: unknown) {
     if (!Buffer.isBuffer(chunk)) return stop();
-    if (chunk.length > initialCredit || pending.length + chunk.length > 2 * initialCredit) return stop();
+    if (chunk.length > initialCredit || pending.length + chunk.length > 3 * initialCredit) return stop();
     pending = Buffer.concat([pending, chunk]);
     return drain();
   }
@@ -65,4 +64,30 @@ export function acknowledgeInput(socket: Outlet, session: string, bytes: number)
   const packet = encode({type: 'credit', session, bytes});
   if (socket.bufferedAmount + packet.length > initialCredit) throw new Error('Credit backlog full');
   socket.send(packet);
+}
+
+/**
+ * A paused socket misses the kernel tail when node-pty destroys it 200 ms
+ * after waitpid. For example, resume a stalled pane when its shell exits,
+ * even before credit arrives. The pending byte cap remains enforced.
+ */
+export function watchTail(pty: Pick<IPty, 'pause' | 'resume'>, running: () => boolean) {
+  let poll: ReturnType<typeof setInterval> | undefined;
+  function dispose() {
+    clearInterval(poll);
+    poll = undefined;
+  }
+  function resume() {
+    dispose();
+    pty.resume();
+  }
+  function pause() {
+    if (poll) return;
+    if (!running()) return resume();
+    pty.pause();
+    poll = setInterval(() => {
+      if (!running()) resume();
+    }, 20);
+  }
+  return {pause, resume, dispose};
 }

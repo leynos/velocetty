@@ -11,7 +11,6 @@ type ProcessId = {readonly value: number};
 
 type PtySession = {
   readonly id: number;
-  readonly terminalDevice: number;
 };
 
 type ProcessStat = {
@@ -34,24 +33,31 @@ type TrackedSession = {
   readonly termSignalsSent: Set<string>;
 };
 
-const stops = new WeakMap<IPty, Promise<void>>();
-
-/** Example: `await stopPty(pty)` waits for the owned shell and PTY session to exit.
- * Descendants that leave the PTY session are outside this local fixture's cleanup boundary.
+/**
+ * Retain the shell identity even after node-pty has reported its exit.
+ * For example, await owner.stop() on disconnect to reap surviving children.
  */
-export function stopPty(pty: IPty): Promise<void> {
-  const existingStop = stops.get(pty);
-  if (existingStop) return existingStop;
-  const stopping = stopSession({value: pty.pid});
-  stops.set(pty, stopping);
-  return stopping;
+export function ownPty(pty: IPty) {
+  if (process.platform !== 'linux') throw new Error('PTY session teardown requires Linux /proc process identities');
+  const pid = {value: pty.pid};
+  const initial = readProcessIdentity(pid);
+  if (!initial) throw new Error('Missing PTY leader');
+  // forkpty makes the child a session leader. Its initial stat may precede setsid.
+  const leader = {...initial, session: {id: pid.value}};
+  let stopping: Promise<void> | undefined;
+  return {
+    running: () => isCurrentProcess(leader),
+    stop() {
+      stopping ??= stopSession(leader);
+      return stopping;
+    }
+  };
 }
 
-async function stopSession(pid: ProcessId): Promise<void> {
-  if (process.platform !== 'linux') throw new Error('PTY session teardown requires Linux /proc process identities');
-  const leader = readProcessIdentity(pid);
-  if (!leader) return;
-
+async function stopSession(leader: ProcessIdentity): Promise<void> {
+  // Linux retains the SID while session members remain. Reject a recycled PID.
+  const current = readProcessIdentity(leader.pid);
+  if (current && current.startTime !== leader.startTime) return;
   const session = trackSession(leader);
   if (await stopGracefully(session)) return;
   await stopForcefully(session);
@@ -135,8 +141,8 @@ function processIdFromEntry(entry: import('node:fs').Dirent): ProcessId | undefi
 }
 
 function belongsToSession(identity: ProcessIdentity, session: PtySession): boolean {
-  if (identity.session.id !== session.id) return false;
-  return identity.session.terminalDevice === session.terminalDevice;
+  // Losing the controlling terminal on shell exit does not change the SID.
+  return identity.session.id === session.id;
 }
 
 function readAccessibleProcessIdentity(pid: ProcessId): ProcessIdentity | undefined {
@@ -175,11 +181,10 @@ function parseProcessIdentity({pid, contents}: ProcessStat): ProcessIdentity | u
     .split(/\s+/);
   const state = fields[0];
   const sessionId = Number(fields[3]);
-  const terminalDevice = Number(fields[4]);
   const startTime = fields[19];
   if (!state || !startTime) return undefined;
-  if (!Number.isSafeInteger(sessionId) || !Number.isSafeInteger(terminalDevice)) return undefined;
-  return {pid, state, session: {id: sessionId, terminalDevice}, startTime};
+  if (!Number.isSafeInteger(sessionId)) return undefined;
+  return {pid, state, session: {id: sessionId}, startTime};
 }
 
 function signalNewMembers(session: TrackedSession, signal: NodeJS.Signals): void {
@@ -219,15 +224,12 @@ function isCurrentProcess(expected: ProcessIdentity): boolean {
 
 function sameIdentity(left: ProcessIdentity, right: ProcessIdentity): boolean {
   return (
-    left.pid.value === right.pid.value &&
-    left.session.id === right.session.id &&
-    left.session.terminalDevice === right.session.terminalDevice &&
-    left.startTime === right.startTime
+    left.pid.value === right.pid.value && left.session.id === right.session.id && left.startTime === right.startTime
   );
 }
 
 function identityKey(identity: ProcessIdentity): string {
-  return `${identity.pid.value}:${identity.session.id}:${identity.session.terminalDevice}:${identity.startTime}`;
+  return `${identity.pid.value}:${identity.session.id}:${identity.startTime}`;
 }
 
 function errorCode(error: unknown): 'ENOENT' | 'ESRCH' | 'EACCES' | 'EPERM' | 'other' {
