@@ -1,9 +1,11 @@
 /** @file Validate native-pixel crop boundaries and calibrate synthetic title damage. */
+import {readFile} from 'node:fs/promises';
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {calibrateTitle, crop, physicalCrop} from '../replay/hidpi/chrome-raster';
 import {assertTitleStyle} from '../replay/hidpi/chrome-title';
+import {loadTitleReference} from '../replay/hidpi/chrome-reference';
 import {doubled} from '../replay/hidpi/raster';
 
 function strip(...values: number[]) {
@@ -71,4 +73,34 @@ test('a stable title still needs the expected CSS size independently of device s
   const style = {ancestors: [], font: 'DejaVu Sans', size: '12px'};
   expect(() => assertTitleStyle(style)).not.toThrow();
   expect(() => assertTitleStyle({...style, size: '13px'})).toThrow('12px');
+});
+
+const setup = {
+  electron: '45.2.1',
+  zoom: 1.2,
+  fixtureId: '199e617fa834a9ef2bc75e04fac656cb70cc1446fc8740ac2a7a5e4324f056f5'
+};
+
+test('each supported display scale has a verified independent native-size title', async () => {
+  for (const scale of [1, 1.25, 1.5, 1.75, 2, 2.5]) {
+    const png = await loadTitleReference(scale, setup);
+    expect(png.toString('ascii', 12, 16)).toBe('IHDR');
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([280 * scale, 28 * scale]);
+  }
+});
+
+test('missing calibration or a different rendering setup cannot silently certify a title', async () => {
+  await expect(loadTitleReference(1.4, setup)).rejects.toThrow('No calibrated title reference');
+  for (const change of [{electron: '46.0.0'}, {zoom: 1.25}, {fixtureId: 'other'}]) {
+    await expect(loadTitleReference(2, {...setup, ...change})).rejects.toThrow();
+  }
+});
+
+test('a valid 2× PNG with the right dimensions and a different digest cannot replace the title', async () => {
+  const blurred = await readFile(new URL('../../docs/evidence/hidpi-chrome/blurred-title.png', import.meta.url));
+  const original = await loadTitleReference(2, setup);
+  // The committed blur control has the same PNG signature and complete IHDR chunk.
+  expect(blurred.subarray(0, 33)).toEqual(original.subarray(0, 33));
+  expect(blurred).not.toEqual(original);
+  await expect(loadTitleReference(2, setup, async () => blurred)).rejects.toThrow('Changed title reference');
 });

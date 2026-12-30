@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {z} from 'zod';
 import type {inspectWindow} from './display';
+import {loadTitleReference} from './chrome-reference';
 import {captureFrame} from './frame';
 import {decodeInApp} from './codec';
 import {digest, doubled, type Pixels} from './raster';
@@ -19,7 +20,7 @@ type TitleTrial = Surfaces & {
   reference?: string;
 };
 
-async function enlargedTitle({app, save, display, fixtureId}: TitleTrial, reference: string) {
+async function externalReference({app, display, fixtureId}: TitleTrial, reference: string) {
   const versions = z.object({electron: z.literal(display.versions.electron)});
   const schema = z.object({
     window: z.object({
@@ -35,7 +36,13 @@ async function enlargedTitle({app, save, display, fixtureId}: TitleTrial, refere
   const info: unknown = JSON.parse(await readFile(path.join(reference, 'report.json'), 'utf8'));
   const png = await readFile(path.join(reference, 'title.png'));
   if (schema.parse(info).title.sha256 !== digest(png)) throw new Error('Mismatched title reference');
-  const image = doubled(await decodeInApp(app, png));
+  return decodeInApp(app, png);
+}
+
+async function enlargedTitle(trial: TitleTrial) {
+  const {app, save, reference} = trial;
+  const original = reference ? await externalReference(trial, reference) : await pinnedTitle(trial, 1);
+  const image = doubled(original);
   await save('enlarged-title.png', await encode(app, image));
   return image;
 }
@@ -77,7 +84,7 @@ async function blurControl({app, page, save}: Surfaces, capture: () => Promise<P
 async function enlargementControl(trial: TitleTrial, check: Calibration) {
   const {display, reference: source} = trial;
   if (source && display.scaleFactor !== 2) throw new Error('Enlargement needs a 2× capture');
-  const enlarged = source ? check.compare(await enlargedTitle(trial, source)) : null;
+  const enlarged = display.scaleFactor === 2 ? check.compare(await enlargedTitle(trial)) : null;
   if (enlarged?.accepted) throw new Error('Missed enlargement control');
   return enlarged;
 }
@@ -87,16 +94,8 @@ function assertDisplayScale(dpr: number, {scaleFactor, zoom}: Display) {
 }
 
 // Repeated frames alone would accept a consistently blurred build.
-async function pinnedTitle({app, display, fixtureId}: TitleTrial) {
-  if (display.scaleFactor !== 2) return;
-  const png = await readFile(new URL('../../../docs/evidence/hidpi-chrome/title.png', import.meta.url));
-  const reference = z.object({
-    electron: z.literal('45.2.1'),
-    zoom: z.literal(1.2),
-    fixture: z.literal('199e617fa834a9ef2bc75e04fac656cb70cc1446fc8740ac2a7a5e4324f056f5'),
-    sha256: z.literal('bec49b4fc9f0c4099b9aac1f2247c8af00c93f0257ab4c89e39ff58941383555')
-  });
-  reference.parse({electron: display.versions.electron, zoom: display.zoom, fixture: fixtureId, sha256: digest(png)});
+async function pinnedTitle({app, display, fixtureId}: TitleTrial, scale = display.scaleFactor) {
+  const png = await loadTitleReference(scale, {electron: display.versions.electron, zoom: display.zoom, fixtureId});
   return decodeInApp(app, png);
 }
 
@@ -106,7 +105,7 @@ const titleStyle = z.object({
   ancestors: z.array(z.unknown()).length(0)
 });
 
-/** For example, a stable 13px label fails even without a pinned image at that scale. */
+/** For example, a stable 13px label fails the CSS check before any raster comparison. */
 export function assertTitleStyle(sample: Pick<Awaited<ReturnType<typeof geometry>>, 'font' | 'size' | 'ancestors'>) {
   titleStyle.parse(sample);
 }
