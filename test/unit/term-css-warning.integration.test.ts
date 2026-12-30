@@ -45,13 +45,8 @@ for (const [source, root, profile] of [
       expect(warnings(harness)).toEqual([warning]);
       await reload(harness, root, profile);
       expect(warnings(harness)).toEqual([warning, warning]);
-      expect(harness.importMock.mock.calls.map(([phase]) => phase)).toEqual([
-        'startup',
-        'reload',
-        'reload',
-        'reload',
-        'reload'
-      ]);
+      const phases = harness.importMock.mock.calls.map(([phase]) => phase);
+      expect(phases).toEqual(['startup', 'reload', 'reload', 'reload', 'reload']);
     } finally {
       mock.restore();
     }
@@ -63,11 +58,13 @@ test.serial('the inert-key warning leaves the existing deprecated-class notifica
   try {
     harness.setConfig(configuration('.x-screen {}'));
     harness.configModule.setup();
-    await reload(harness, '.x-screen {}');
-    expect(warnings(harness)).toEqual([
+    const expected = [
       warning,
       ['Configuration warning', 'Your configuration uses some deprecated CSS classes (x-screen)']
-    ]);
+    ];
+    expect(warnings(harness)).toEqual(expected);
+    await reload(harness, '.x-screen {}');
+    expect(warnings(harness)).toEqual(expected);
   } finally {
     mock.restore();
   }

@@ -58,7 +58,13 @@ function inspectProfile(
       // Capture before calling a decorator that may mutate its argument.
       const before = current.css;
       const previousLegacy = ports.deprecatedClasses(current);
-      const decorated = plugin.decorateConfig(current);
+      let decorated = current;
+      try {
+        decorated = plugin.decorateConfig(current);
+      } catch (error) {
+        result.failures.set(name, error);
+        if (before === current.css) continue;
+      }
       const legacy = ports
         .deprecatedClasses(decorated)
         .filter((item) => !previousLegacy.includes(item) || baseLegacy.includes(item));
