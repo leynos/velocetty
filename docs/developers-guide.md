@@ -1261,6 +1261,13 @@ completion ranges, subtraction and hysteresis. The integer model assumes the
 runtime safe-integer guards. The channel tests exercise event delivery and
 replacement separately from the proof.
 
+The desktop application has one production batcher construction site,
+`Session.init` in `app/session.ts`. Its PTY data callback writes to that
+generation. `SessionOutputRouter` in `app/session-output-router.ts` requests a
+flush on restore. No renderer, CLI, shared, frontend or backend workspace
+creates a second decoder for this path. The former flush-only termination paths
+now finish the decoder on exit, destroy and failed-shell replacement.
+
 Each PTY generation owns one `DataBatcher`. Restore flushes leave UTF-8 carry
 intact. Exit, destroy and fallback finish once, emitting any replacement
 character before diagnostics and before the next generation. A string also ends
@@ -1268,8 +1275,10 @@ a pending byte fragment so it cannot overtake that fragment. Cancelled
 callbacks cannot publish a later batch. The 16 ms timer and 200 KiB threshold
 include the UID in the size decision. Equality flushes the preceding batch. The
 incoming chunk belongs to the next batch before listeners receive the preceding
-one, so a listener that destroys the session still drains the chunk before
-exit. One oversized input remains whole, so the threshold is no memory bound.
+one. Session queues frames produced by a synchronous data listener until all
+listeners receive the current frame. It emits exit only after delivery and any
+nested finish calls complete. One oversized input remains whole, so the
+threshold is no memory bound.
 
 On Linux with Node 26.13.0, a native node-pty child writing bytes
 `F0 9F 98 80 E2 82` returned one emoji in default string mode. The incomplete

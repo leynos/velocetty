@@ -1,4 +1,5 @@
 /** @file Actual Session lifecycle ordering with injected PTY and clock ports. */
+import fc from 'fast-check';
 import {SessionOutputRouter} from '../../../app/session-output-router';
 import {createOffsetSeededChannelFactory} from '../../testUtils/seed-output-offset';
 import {fileURLToPath} from 'node:url';
@@ -238,6 +239,28 @@ test('a threshold flush accepts the next chunk before a data listener destroys t
   session.batcher?.flush();
   expect(f.order.at(-1)).toBe('exit');
   expect(output).toHaveLength(2);
+});
+
+test('an earlier listener can close either generation without overtaking the router', () => {
+  const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
+  const prefix = 'x'.repeat(PTY_BATCH_MAX_BYTES - uid.length - 1);
+  fc.assert(
+    fc.property(fc.boolean(), fc.string({minLength: 1, maxLength: 24}), (fallback, next) => {
+      const f = fixture();
+      const session = new Session({uid, profile: 'work', shell: '/custom-shell', shellArgs: []}, f.ports);
+      if (fallback) f.ptys[0].emitExit(1);
+      const pty = f.ptys[fallback ? 1 : 0];
+      const events: string[] = [];
+      session.once('data', () => session.destroy());
+      new SessionOutputRouter((frame) => events.push(frame), noop).attach(uid, session);
+      session.on('exit', () => events.push('exit'));
+      pty.emitData(prefix);
+      pty.emitData(next);
+      expect(events[0] === uid + prefix).toBe(true);
+      expect(events.slice(1)).toEqual([uid + next, 'exit']);
+    }),
+    {seed: 359, numRuns: 32}
+  );
 });
 
 test('fallback finish publishes all output before a re-entrant destroy exits the session', () => {

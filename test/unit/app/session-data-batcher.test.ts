@@ -150,6 +150,7 @@ test('finish publishes decoder carry once despite cuts, restore flushes and stal
       batcher.finish('end');
       batcher.finish('again');
       batcher.write('late');
+      batcher.flush();
       for (const timer of scheduled) timer.callback();
       expect(output.join('')).toBe(Buffer.from(bytes).toString('utf8') + 'end');
     }),

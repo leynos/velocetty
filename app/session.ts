@@ -88,6 +88,7 @@ export default class Session extends EventEmitter {
   initTimestamp: number;
   profile!: string;
   // Keep the session exit signal behind any finish that can re-enter via data listeners.
+  private readonly pendingFrames: string[] = [];
   private batcherFinishDepth = 0;
   private exitPending = false;
   constructor(
@@ -123,7 +124,7 @@ export default class Session extends EventEmitter {
 
     this.pty = this.spawnPty(shell, shellArgs, options);
 
-    const batcher = new DataBatcher(uid, (data) => this.emit('data', data));
+    const batcher = new DataBatcher(uid, (data) => this.deliverFrame(data));
     this.batcher = batcher;
     this.pty.onData((chunk) => {
       if (this.ended) {
@@ -170,6 +171,26 @@ export default class Session extends EventEmitter {
     }
   }
 
+  private deliverFrame(data: string) {
+    // Keep the current frame in the queue until every listener has seen it.
+    // Array iteration includes frames appended synchronously by a listener.
+    this.pendingFrames.push(data);
+    if (this.pendingFrames.length > 1) return;
+    try {
+      for (const frame of this.pendingFrames) this.emit('data', frame);
+    } finally {
+      this.pendingFrames.length = 0;
+      this.emitExitIfReady();
+    }
+  }
+
+  private emitExitIfReady() {
+    if (!this.exitPending) return;
+    if (this.pendingFrames.length > 0 || this.batcherFinishDepth > 0) return;
+    this.exitPending = false;
+    this.emit('exit');
+  }
+
   private finishBatcher(batcher: DataBatcher | null, message = '') {
     if (!batcher) return;
     this.batcherFinishDepth++;
@@ -177,17 +198,15 @@ export default class Session extends EventEmitter {
       batcher.finish(message);
     } finally {
       this.batcherFinishDepth--;
-      if (this.batcherFinishDepth === 0 && this.exitPending) {
-        this.exitPending = false;
-        this.emit('exit');
-      }
+      this.emitExitIfReady();
     }
   }
 
   private finishPtyOutput() {
     this.ended = true;
     this.finishBatcher(this.batcher);
-    this.emit('exit');
+    this.exitPending = true;
+    this.emitExitIfReady();
   }
 
   exit() {
@@ -227,10 +246,7 @@ export default class Session extends EventEmitter {
     } else {
       console.warn('Warning: Attempted to destroy a session with no pty');
     }
-    if (this.batcherFinishDepth > 0) {
-      this.exitPending = true;
-    } else {
-      this.emit('exit');
-    }
+    this.exitPending = true;
+    this.emitExitIfReady();
   }
 }
