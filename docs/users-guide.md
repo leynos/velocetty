@@ -42,6 +42,9 @@ hyper --ozone-platform=x11
 bun run app --ozone-platform=x11
 ```
 
+Place the switch before a literal `--` argument separator. Text after `--` does
+not select the display backend.
+
 If the compositor disappears or rejects the Wayland protocol after accepting a
 connection, retry with X11. The launcher does not restart the application
 automatically. For automation, `--ozone-platform=headless` selects a display

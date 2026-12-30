@@ -17,12 +17,17 @@ export function isOzoneOverride(argument) {
 
 function displayFlag(argument) {
   if (/^--ozone-platform=(x11|wayland|headless)$/.test(argument)) return 'supported';
-  if (/^(?:--ozone-platform(?:=|$)|--headless(?:=|$)|--$)/.test(argument)) return 'reserved';
+  if (/^(?:--ozone-platform(?:=|$)|--headless(?:=|$))/.test(argument)) return 'reserved';
+}
+
+function separatorIndex(args) {
+  const index = args.indexOf('--');
+  return index === -1 ? args.length : index;
 }
 
 function hasExplicitDisplaySelection(args) {
-  // Preserve even unknown explicit selections for Chromium to interpret.
-  return args.some((argument) => displayFlag(argument) !== undefined);
+  // A literal suffix cannot override Chromium's display selection.
+  return args.slice(0, separatorIndex(args)).some((argument) => displayFlag(argument) !== undefined);
 }
 
 /** Example: a remote X display or an explicit headless launch has no WSLg candidate. */
@@ -63,7 +68,8 @@ function canConnect(socketPath) {
 }
 
 function selectWayland(env, args) {
-  return {args: [...args, '--ozone-platform=wayland'], env};
+  const index = separatorIndex(args);
+  return {args: [...args.slice(0, index), '--ozone-platform=wayland', ...args.slice(index)], env};
 }
 
 /**
