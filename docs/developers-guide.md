@@ -2083,7 +2083,8 @@ bun run test:e2e:prepare
 bun run test:e2e:runtime-smoke
 ```
 
-See the [scoped add-on procedure](xterm-runtime-smoke.md#scoped-55-checkpoint)
+See the
+[scoped add-on procedure](xterm-runtime-smoke.md#scoped-60-application-checkpoint)
 for the checks and their limits.
 
 #### Rapid PTY redraws
