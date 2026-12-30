@@ -161,6 +161,9 @@ application state (window layout, caches, preferences), not configuration.
 
 ## Settings tab
 
+For a left tab rail, see [Bundled vertical tabs fork](vertical-tabs-fork.md).
+The rail is opt-in; the normal horizontal strip is the default.
+
 Velocetty keeps your settings in `config.json5`. You can edit that file
 directly, as [Where configuration lives](#where-configuration-lives) explains,
 or use the settings tab for the settings it covers. The tab edits the same

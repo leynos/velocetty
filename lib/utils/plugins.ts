@@ -301,9 +301,11 @@ function exposeDecorated<P extends Record<string, any>>(
 
 function getDecorated<P extends Record<string, any>>(
   parent: React.ComponentType<P>,
-  name: string
+  name: string,
+  {cacheKey = name}: {cacheKey?: string}
 ): React.ComponentClass<P> {
-  if (!decorated[name]) {
+  // Horizontal and vertical tabs expose the same hooks around different components.
+  if (!decorated[cacheKey]) {
     let class_ = exposeDecorated(parent);
     class_.displayName = `_exposeDecorated(${name})`;
 
@@ -338,10 +340,10 @@ function getDecorated<P extends Record<string, any>>(
       }
     });
 
-    decorated[name] = class_;
+    decorated[cacheKey] = class_;
   }
 
-  return decorated[name];
+  return decorated[cacheKey];
 }
 
 // for each component, we return a higher-order component
@@ -349,7 +351,8 @@ function getDecorated<P extends Record<string, any>>(
 // exposed by plugins
 export function decorate<P extends Record<string, any>>(
   Component_: React.ComponentType<P>,
-  name: string
+  name: string,
+  options: {cacheKey?: string} = {}
 ): React.ComponentClass<P, {hasError: boolean}> {
   return class DecoratedComponent extends React.Component<P, {hasError: boolean}> {
     constructor(props: P) {
@@ -365,7 +368,7 @@ export function decorate<P extends Record<string, any>>(
       );
     }
     render() {
-      const Sub = this.state.hasError ? Component_ : getDecorated(Component_, name);
+      const Sub = this.state.hasError ? Component_ : getDecorated(Component_, name, options);
       return React.createElement(Sub, this.props);
     }
   };

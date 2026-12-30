@@ -76,6 +76,7 @@ describe('config-reloadability', () => {
         'shellArgs',
         'showHamburgerMenu',
         'showWindowControls',
+        'verticalTabs',
         'termCSS',
         'uiFontFamily',
         'webGLRenderer',

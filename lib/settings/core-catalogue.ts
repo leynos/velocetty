@@ -57,6 +57,7 @@ export const CORE_SETTINGS_CATALOGUE: readonly CoreCatalogueEntry[] = [
   {key: 'lineHeight', category: 'appearance', control: number(1, 5, 0.1, false)},
   {key: 'padding', category: 'appearance', control: text},
   {key: 'uiFontFamily', category: 'appearance', control: text},
+  {key: 'verticalTabs', category: 'appearance', control: toggle},
   {key: 'cursorBlink', category: 'cursor', control: toggle},
   {key: 'cursorShape', category: 'cursor', control: select(['BEAM', 'BLOCK', 'UNDERLINE'])},
   {key: 'cursorColor', category: 'cursor', control: colour},

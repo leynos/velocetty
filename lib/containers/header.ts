@@ -40,6 +40,7 @@ const mapStateToProps = (state: HyperState) => {
     backgroundColor: state.ui.backgroundColor,
     maximized: state.ui.maximized,
     fullScreen: state.ui.fullScreen,
+    verticalTabs: state.ui.verticalTabs,
     showHamburgerMenu: state.ui.showHamburgerMenu,
     showWindowControls: state.ui.showWindowControls,
     defaultProfile: state.ui.defaultProfile,

@@ -33,3 +33,11 @@
 .surfaceLayerOffscreen {
   left: var(--terms-offscreen-left);
 }
+
+/** Reserve the actual rail width for both terminal and Settings surfaces. */
+.verticalTabs {
+  --velocetty-tab-rail-width: clamp(150px, 22vw, 280px);
+}
+.verticalTabs .surfaceHost {
+  left: var(--velocetty-tab-rail-width);
+}

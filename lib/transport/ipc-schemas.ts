@@ -98,6 +98,7 @@ const profileConfigSchema = z
     shellArgs: z.array(z.string()),
     showHamburgerMenu: z.union([z.boolean(), z.literal('')]),
     showWindowControls: z.union([z.boolean(), z.literal('left'), z.literal('')]),
+    verticalTabs: z.boolean(),
     termCSS: z.string(),
     uiFontFamily: z.string().optional(),
     webGLRenderer: z.boolean(),

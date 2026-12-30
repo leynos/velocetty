@@ -177,6 +177,8 @@ type profileConfigOptions = {
    * default: `true` on Windows and Linux, ignored on macOS
    */
   showWindowControls: boolean | 'left' | '';
+  /** Enable the bundled Velocetty vertical-tab fork. */
+  verticalTabs: boolean;
   /** custom CSS to embed in the terminal window */
   termCSS: string;
   uiFontFamily?: string;
