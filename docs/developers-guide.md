@@ -2099,8 +2099,9 @@ validates the delivered bytes and builds the report from the observations.
 - Set `HIDPI_EXECUTABLE` to the absolute packaged executable path to replace
   the development entry.
 - Set `HIDPI_FORCE_SCALE` to `1` or `2` only for synthetic scale controls.
-- Set `HIDPI_FONT` to a locally installed family for matched trials. Inspect
-  `fonts.json` for the browser sample and keep the family fixed across scales.
+- Set `HIDPI_FONT` to `DejaVu Sans Mono` or `Adwaita Mono` for matched trials.
+  Install the chosen family locally, inspect `fonts.json` for the browser
+  sample and keep the family fixed across scales.
 - Set `HIDPI_SWIFTSHADER=1` to request software ANGLE rendering.
 - Set `HIDPI_REFERENCE_1X` to a comparable 1× run directory when checking
   whether a 2× trial rejects a doubled bitmap.
