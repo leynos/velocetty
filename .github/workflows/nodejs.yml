@@ -29,6 +29,7 @@ jobs:
           - macos-latest
           - ubuntu-latest
           - windows-2022
+          - windows-11-arm
       fail-fast: false
     steps:
       - name: Checkout
@@ -46,6 +47,17 @@ jobs:
           # dependency tree, and builds a snapshot from packages the lockfile
           # never selected.
           bun-version-file: package.json
+      - name: Verify native Windows runtimes
+        if: runner.os == 'Windows'
+        run: |
+          test "$(node -p 'process.arch')" = "${RUNNER_ARCH,,}"
+          test "$(bun -p 'process.arch')" = "${RUNNER_ARCH,,}"
+      - name: Disable snapshots on Windows arm64
+        if: matrix.os == 'windows-11-arm'
+        run: |
+          # electron-link loads leveldown, which lacks a Windows arm64 build.
+          echo 'SKIP_V8_SNAPSHOT=1' >> "$GITHUB_ENV"
+          echo 'SKIP_V8_SNAPSHOT_COPY=1' >> "$GITHUB_ENV"
       - name: Setup uv for spelling
         if: runner.os == 'Linux'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
@@ -139,6 +151,9 @@ jobs:
         uses: DavidAnson/markdownlint-cli2-action@3ce8f712b5d8f31acd8e201be6d97e3d2bb23eb7  # v25.1.0
         with:
           globs: '**/*.md'
+      - name: Check TypeScript contracts including negative test cases
+        if: runner.os == 'Linux'
+        run: make typecheck
       - name: Run Makefile lint and unit-test gates
         run: |
           make lint
@@ -181,6 +196,23 @@ jobs:
           win_csc_key_password: ${{ runner.os == 'Windows' && secrets.WIN_CERT_P12_PASSWORD || '' }}
           apple_id: ${{ runner.os == 'macOS' && secrets.APPLE_ID || '' }}
           apple_app_specific_password: ${{ runner.os == 'macOS' && secrets.APPLE_PASSWORD || '' }}
+          # The wrapper stages the host Bun. Naming NSIS explicitly overrides
+          # the two configured Windows architectures and uses Bun's own arch.
+          electron_builder_args: ${{ runner.os == 'Windows' && '--win nsis' || '' }}
+      - name: Check native Windows package before upload
+        if: runner.os == 'Windows'
+        run: |
+          case "$RUNNER_ARCH" in
+            X64) bundle=win-unpacked ;;
+            ARM64) bundle=win-arm64-unpacked ;;
+            *) echo "Unsupported Windows architecture: $RUNNER_ARCH" >&2; exit 1 ;;
+          esac
+          test -f "dist/$bundle/Hyper.exe"
+          bundles=(dist/win*-unpacked/Hyper.exe)
+          test "${#bundles[@]}" -eq 1
+          installers=(dist/*.exe)
+          test "${#installers[@]}" -eq 1
+          test -f "${installers[0]}"
       - name: Archive Build Artefacts
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

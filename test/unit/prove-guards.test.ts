@@ -1,13 +1,13 @@
 /** @file Negative tests for `bin/prove.sh`, which must refuse a vacuous success. */
-import {execFileSync, spawnSync} from 'node:child_process';
-import {chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
-import {tmpdir} from 'node:os';
+import {spawnSync} from 'node:child_process';
+import {mkdirSync, rmSync, writeFileSync} from 'node:fs';
 import path from 'node:path';
 
 import {expect, test} from 'bun:test';
-
-const REPOSITORY_ROOT = path.join(import.meta.dir, '..', '..');
-const PROVE_SCRIPT = path.join(REPOSITORY_ROOT, 'bin', 'prove.sh');
+import fc from 'fast-check';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import {admittedAxioms, axiomBatch} from '../testUtils/prove-axiom-lines';
+import {createFixture, type Fixture, withoutGitEnv, writeStub} from '../testUtils/prove-fixture';
 
 /** The policy proof source the guard insists on seeing in the list. */
 const POLICY_SOURCE = 'app/config/keybindings-policy.ts';
@@ -32,78 +32,6 @@ type GeneratedArtefact = Readonly<{
  */
 const generatedWithHeader = ({body = GENERATED_STUB, headerLine}: GeneratedArtefact): string =>
   [HEADER_RULE, `// ${headerLine}`, HEADER_RULE, body].join('\n');
-
-/**
- * Git variables that would point a fixture at the outer repository.
- *
- * Git exports `GIT_DIR` to hooks, so a test that runs under the pre-push hook
- * would otherwise make the fixture's `git diff` inspect the real worktree.
- */
-const GIT_ENV_KEYS = [
-  'GIT_DIR',
-  'GIT_WORK_TREE',
-  'GIT_INDEX_FILE',
-  'GIT_OBJECT_DIRECTORY',
-  'GIT_COMMON_DIR',
-  'GIT_PREFIX'
-] as const;
-
-/** Copies the environment without the variables that bind it to a repository. */
-const withoutGitEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
-  const cleaned = {...env};
-  for (const key of GIT_ENV_KEYS) {
-    delete cleaned[key];
-  }
-  return cleaned;
-};
-
-/** A fixture repository the guards run inside. */
-type Fixture = Readonly<{
-  readonly root: string;
-}>;
-
-/** An executable stub to place in the fixture. */
-type StubFile = Readonly<{
-  readonly body: string;
-  readonly filePath: string;
-}>;
-
-/** Writes an executable stub, so a guard can run without the real tool. */
-const writeStub = ({body, filePath}: StubFile) => {
-  mkdirSync(path.dirname(filePath), {recursive: true});
-  writeFileSync(filePath, body, 'utf8');
-  chmodSync(filePath, 0o755);
-};
-
-/**
- * Builds a repository-shaped fixture whose tooling is stubbed.
- *
- * The guards run before verification, so a stub `dafny`, `z3`, and `lsc` are
- * enough for every failure case; the happy-path test also gives the stub `lsc`
- * the one summary line the script insists on seeing.
- */
-const createFixture = (): Fixture => {
-  const fixture: Fixture = {root: mkdtempSync(path.join(tmpdir(), 'velocetty-prove-'))};
-  mkdirSync(path.join(fixture.root, 'bin'), {recursive: true});
-  mkdirSync(path.join(fixture.root, 'test', 'proofs'), {recursive: true});
-  copyFileSync(PROVE_SCRIPT, path.join(fixture.root, 'bin', 'prove.sh'));
-  // The wrapper regeneration step only has to succeed and leave the tracked
-  // artefacts unchanged; the fixture keeps those artefacts untouched.
-  writeFileSync(path.join(fixture.root, 'bin', 'generate-dafny.mjs'), 'export {};\n', 'utf8');
-  writeStub({body: '#!/usr/bin/env bash\necho "4.11.0"\n', filePath: path.join(fixture.root, 'fake-bin', 'dafny')});
-  writeStub({body: '#!/usr/bin/env bash\nexit 0\n', filePath: path.join(fixture.root, 'fake-bin', 'z3')});
-  writeStub({
-    body:
-      '#!/usr/bin/env bash\n' +
-      "count=$(grep -cvE '^[[:space:]]*(#|$)' LemmaScript-files.txt)\n" +
-      'for ((i = 0; i < count; i += 1)); do\n' +
-      '  echo "Dafny program verifier finished with 1 verified, 0 errors"\n' +
-      'done\n',
-    filePath: path.join(fixture.root, 'node_modules', '.bin', 'lsc')
-  });
-  execFileSync('git', ['init', '-q'], {cwd: fixture.root, env: withoutGitEnv(process.env)});
-  return fixture;
-};
 
 /** A fixture source file to write, whose content defaults to a comment. */
 type SourceFile = Readonly<{
@@ -167,27 +95,47 @@ const runWithProof = (fixture: Fixture, {dafnySource, generated = GENERATED_STUB
 
 /** Runs the script in its fixture and captures the refusal it produced. */
 const runProve = (fixture: Fixture) => {
-  const result = spawnSync('bash', ['bin/prove.sh'], {
+  // Git Bash translates Windows paths on entry. Build the search path
+  // afterwards so stub shebangs use the same Bash instead of the WSL launcher.
+  const command = 'export PATH="$PWD/fake-bin:${BASH%/*}:$PATH"; exec "$BASH" bin/prove.sh';
+  const result = spawnSync('bash', ['-c', command], {
     cwd: fixture.root,
     encoding: 'utf8',
-    env: {
-      ...withoutGitEnv(process.env),
-      PATH: `${path.join(fixture.root, 'fake-bin')}:${process.env.PATH ?? ''}`
-    }
+    env: withoutGitEnv(process.env)
   });
-  return {status: result.status ?? 1, stderr: result.stderr, stdout: result.stdout};
+  if (result.error) throw new Error('Could not start the proof fixture', {cause: result.error});
+  if (result.status !== 0 && result.status !== 1) {
+    // Only the guard's own exit codes can satisfy a proof test. Preserve
+    // bounded diagnostics for runner failures without dumping its environment.
+    const detail = result.stderr.slice(-1024);
+    throw new Error(`Proof fixture exited with status ${result.status} and signal ${result.signal}: ${detail}`);
+  }
+  return {status: result.status, stderr: result.stderr, stdout: result.stdout};
 };
 
-/**
- * Each of these tests spawns `bin/prove.sh`, so the default five-second budget
- * is too tight once the suite runs its files concurrently.
- */
-const proofTimeoutMs = 30_000;
-
-/** Declares a test that runs the prover script within that budget. */
+/** Allow time for Git Bash and the verifier stubs when suites run concurrently. */
 const proofTest = (name: string, body: () => void): void => {
-  test(name, body, proofTimeoutMs);
+  test(name, body, 30_000);
 };
+
+proofTest('the proof fixture resolves its own tool before the runner tools', () => {
+  inFixture((fixture) => {
+    const folder = path.join(fixture.root, 'fake-bin');
+    const tool = path.join(folder, 'fixture-check');
+    writeStub({filePath: tool, body: '#!/usr/bin/env bash\nprintf "fixture-tool"\n'});
+    writeSource(fixture, {relativePath: 'bin/prove.sh', content: 'fixture-check\n'});
+    const result = runProve(fixture);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('fixture-tool');
+  });
+});
+
+proofTest('an abnormal runner exit keeps its status and child diagnostic', () => {
+  inFixture((fixture) => {
+    writeSource(fixture, {relativePath: 'bin/prove.sh', content: 'echo fixture-error >&2\nexit 111\n'});
+    expect(() => runProve(fixture)).toThrow(/status 111.*fixture-error/);
+  });
+});
 
 proofTest('prove refuses a missing proof-source list', () => {
   inFixture((fixture) => {
@@ -340,7 +288,6 @@ proofTest('prove refuses a verifier summary that verified nothing', () => {
     });
 
     const result = runWithProof(fixture, {dafnySource: '// hand-authored proof\n'});
-
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('zero verified programs');
   });
@@ -359,37 +306,72 @@ proofTest('prove refuses an early vacuous summary followed by a positive one', (
     });
 
     const result = runWithProof(fixture, {dafnySource: '// hand-authored proof\n'});
-
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('zero verified programs');
   });
 });
 
-proofTest('prove admits the StringSplit axiom and then verifies', () => {
+// Regeneration runs after the initial file checks. A disappearing input must
+// stop the trust scan even if the generator itself reported success.
+for (const [removed, diagnostic] of [
+  ['LemmaScript-files.txt', 'Could not list proof artefacts for the trust scan.'],
+  ['app/config/keybindings-policy.dfy.gen', 'No proof artefacts were available for the trust scan.']
+] as const) {
+  proofTest(`prove refuses when regeneration removes ${removed}`, () =>
+    inFixture((fixture) => {
+      writeSource(fixture, {
+        relativePath: 'bin/generate-dafny.mjs',
+        content: `import {unlinkSync} from 'node:fs'; unlinkSync('${removed}');`
+      });
+      writeSource(fixture, {relativePath: 'app/config/keybindings-policy.dfy.gen', content: GENERATED_STUB});
+      const result = runWithList(fixture, [POLICY_SOURCE]);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(diagnostic);
+    })
+  );
+}
+
+proofTest('prove refuses a failed generated proof scan', () =>
   inFixture((fixture) => {
-    const result = runWithProof(fixture, {
-      dafnySource: 'function {:axiom} StringSplit(s: string, d: string): seq<string>\n'
-    });
-
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
-  });
-});
-
-proofTest('prove refuses an axiom line that is not admitted', () => {
-  inFixture((fixture) => {
-    const result = runWithProof(fixture, {dafnySource: 'function {:axiom} OtherAxiom(): int\n'});
-
+    writeStub({body: '#!/usr/bin/env bash\nexit 2\n', filePath: path.join(fixture.root, 'fake-bin', 'awk')});
+    const result = runWithProof(fixture, {dafnySource: '// safe proof\n'});
     expect(result.status).toBe(1);
-    expect(result.stderr).toContain('Forbidden Dafny trust construct found');
-  });
-});
+    expect(result.stderr).toContain("Could not scan trust constructs in 'app/config/keybindings-policy.dfy.gen'.");
+  })
+);
 
-proofTest('prove admits only the emptyUserKeymaps axiom and then verifies', () => {
+proofTest('prove refuses when the trust scanner itself fails', () =>
   inFixture((fixture) => {
-    const result = runWithProof(fixture, {dafnySource: 'function {:axiom} emptyUserKeymaps(): UserKeymaps\n'});
+    const body = '#!/usr/bin/env bash\nif [[ "$1" == "-HnE" ]]; then exit 2; fi\nexec /usr/bin/grep "$@"\n';
+    writeStub({body, filePath: path.join(fixture.root, 'fake-bin', 'grep')});
+    const result = runWithProof(fixture, {dafnySource: 'function {:axiom} OtherAxiom(): int\n'});
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Could not scan trust constructs');
+  })
+);
 
-    expect(result.status).toBe(0);
-    expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
-  });
-});
+for (const line of admittedAxioms) {
+  proofTest(`prove admits and verifies ${line}`, () =>
+    inFixture((fixture) => {
+      const result = runWithProof(fixture, {dafnySource: `${line}\n`});
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('Dafny program verifier finished with 1 verified, 0 errors');
+    })
+  );
+}
+
+proofTest('prove rejects every trust line except the two exact declarations', () =>
+  inFixture((fixture) => {
+    // Batch diagnostics so Git Bash runs at most three times, even on failure.
+    fc.assert(
+      fc.property(axiomBatch, (lines) => {
+        const rejected = lines.filter((line) => !admittedAxioms.includes(line));
+        const result = runWithProof(fixture, {dafnySource: `${lines.join('\n')}\n`});
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('Forbidden Dafny trust construct found');
+        expect(result.stderr.split(/\r?\n/).slice(0, rejected.length)).toEqual(rejected);
+      }),
+      {numRuns: Math.min(fastCheckRunCount(), 3), endOnFailure: true}
+    );
+  })
+);

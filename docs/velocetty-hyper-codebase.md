@@ -2432,7 +2432,7 @@ flowchart TB
 | **Main Process**       | Node.js/TypeScript, node-pty                                                  | OS integration, PTY management                          |
 | **Renderer Process**   | React 19.2.4, Redux 5.0.1                                                     | UI components, state management                         |
 | **Terminal Rendering** | xterm.js 5.3.0 + WebGL addon                                                  | Terminal emulation and display                          |
-| **Build System**       | esbuild 0.25.12, tsgo 7.0.0-dev.20260128.1, node-gyp 10.x, node-gyp-build 4.x | Module bundling, type safety, native module compilation |
+| **Build System**       | esbuild 0.25.12, tsgo 7.0.0-dev.20260128.1, node-gyp 12.x, node-gyp-build 4.x | Module bundling, type safety, native module compilation |
 | **Distribution**       | electron-builder 24.13.3                                                      | Cross-platform packaging                                |
 
 #### 3.8.2 Technology selection criteria

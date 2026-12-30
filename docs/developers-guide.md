@@ -1448,6 +1448,27 @@ The repository now bundles with esbuild by default:
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
 
+Only on `win32` with `arm64`, `build/esbuild/run-esbuild.ts` must await
+`registerParcelWasm()` from `build/esbuild/parcel-wasm.ts` before importing
+`@chialab/esbuild-plugin-postcss`. The plugin loads Parcel transitively, so a
+static import would try the unavailable native binding before registration. See
+the [Windows arm64 build decisions](velocetty-design.md#windows-arm64-build).
+
+In `build/esbuild/run-esbuild.ts`, `createRendererTarget(host, ports)` provides
+the one-shot and watch commands. Both await
+`initializeRendererPostcss(host, ports)` before copying assets or starting
+esbuild. The host supplies the platform and architecture. The optional ports
+supply the registration and plugin loading functions. Importing the build
+module or selecting a different target leaves Parcel untouched.
+
+Pass the initialized plugin to
+`createRendererBuildOptions(mode, rootDir, host, postcss)`. This synchronous
+factory only assembles options. It calls
+`createRendererExternalsPlugin({snapshotDependencies: 'bundle'})` on Windows
+arm64 to bundle modules whose relative virtual paths would otherwise require
+the V8 snapshot. Other hosts use the default `external` policy. Both policies
+keep bare imports such as React shared with plug-ins.
+
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
 Contract suites must stay in place and green before changing default build
@@ -1639,14 +1660,19 @@ Windows runtime reliability baseline after roadmap item `1.4.15` Windows scope:
   `.mts` file in the repository checked out as CRLF even though its committed
   blob was LF-clean. When adding a file with an extension absent from
   `.gitattributes`, add the rule in the same change.
-- Windows aarch64 CI is currently blocked by upstream Bun distribution support.
-  Evidence (captured 2026-02-25): latest Bun release `bun-v1.3.9` (published
-  2026-02-08) includes `bun-windows-x64*` assets and no Windows arm64 asset.
-- Mitigation and ownership are tracked in `WINARM64-001` in
-  `docs/tracking-issues.md` (issue:
-  [#35](https://github.com/leynos/velocetty/issues/35), owner: `@leynos`).
-  Re-evaluate lane enablement when a Bun release publishes a Windows arm64
-  artefact and `setup-bun` supports it.
+- Node CI runs Windows x64 on `windows-2022` and arm64 on `windows-11-arm`.
+  Each lane checks that both Node and Bun match the runner architecture. Bun
+  1.4.3 provides the native Windows aarch64 archive used by setup-bun.
+- The arm64 lane sets `SKIP_V8_SNAPSHOT=1` to skip snapshot generation.
+  It sets `SKIP_V8_SNAPSHOT_COPY=1` to skip copying the snapshot. The snapshot
+  linker loads `leveldown`, which lacks a Windows arm64 binary.
+- Use the workspace's node-gyp 12.4.0 for native dependencies and the Electron
+  node-pty rebuild. Version 10 cannot discover Visual Studio 18.
+- On Windows arm64, PostCSS uses Parcel's bundled WebAssembly source maps
+  because Parcel ships no native binding for this target.
+- Each Windows lane builds a native NSIS installer because the package
+  includes the host Bun executable. Fast E2E tests launch Electron from
+  `win-unpacked` on x64 and `win-arm64-unpacked` on arm64.
 
 When preparing future Electron upgrades, update these anchors together and
 avoid merging partial baseline updates.
