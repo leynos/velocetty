@@ -309,8 +309,8 @@ click alone. Changes apply to existing panes. Velocetty opens only HTTP(S)
 destinations and denies child window requests, including blank ones.
 
 With `shift` selected, hold Shift and click without moving the pointer to open
-a link. Shift-drag extends a selection from the last click. If you have yet to
-click in the terminal, the drag can leave the selection empty. Neither drag
+a link. Shift-drag extends a selection from the last click. Before the first
+click in the terminal, dragging can leave the selection empty. Neither drag
 opens the link.
 
 Right-click a link to choose **Open** or **Copy URL**. On macOS, Control-click
