@@ -10,7 +10,19 @@ import {copyHyperAppArtifacts, copyRendererArtifacts} from './copy-artefacts';
 import {createIgnoreImportsPlugin} from './esbuild-plugins/ignore-imports-plugin';
 import {createNodeBuiltinsPlugin} from './esbuild-plugins/node-builtins-plugin';
 import {createRendererExternalsPlugin} from './esbuild-plugins/renderer-externals-plugin';
-import postcssPlugin from '@chialab/esbuild-plugin-postcss';
+import {registerParcelWasm, shouldRegisterParcelWasm} from './parcel-wasm';
+
+type BuildHost = Pick<NodeJS.Process, 'platform' | 'arch'> & {
+  readonly env?: Readonly<Record<string, string | undefined>>;
+};
+type RendererPorts = {register: () => Promise<void>; load: () => Promise<Plugin>};
+const rendererPorts: RendererPorts = {
+  register: () => registerParcelWasm(),
+  load: async () => {
+    const {default: postcss} = await import('@chialab/esbuild-plugin-postcss');
+    return postcss();
+  }
+};
 
 export type BuildMode = 'development' | 'production';
 export type BuildTarget = 'hyper-app' | 'renderer' | 'cli';
@@ -57,7 +69,25 @@ const createBaseBuildOptions = (mode: BuildMode, rootDir: string): BuildOptions 
   };
 };
 
-export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): BuildOptions => {
+/** Example: await initializeRendererPostcss(process) before creating renderer options. */
+export async function initializeRendererPostcss(
+  host: BuildHost,
+  ports: RendererPorts = rendererPorts
+): Promise<Plugin> {
+  if (shouldRegisterParcelWasm(host.platform, host.arch)) await ports.register();
+  return ports.load();
+}
+
+/** Example: createRendererBuildOptions('production', root, host, postcss) uses an initialized plugin. */
+export const createRendererBuildOptions = (
+  mode: BuildMode,
+  rootDir: string,
+  host: BuildHost,
+  postcss: Plugin
+): BuildOptions => {
+  // Stock Electron snapshots lack the virtual relative modules. Keep shared
+  // bare imports external so plug-ins use the same React instance.
+  const stockSnapshot = host.env?.SKIP_V8_SNAPSHOT_COPY === '1' || (host.platform === 'win32' && host.arch === 'arm64');
   const baseBuildOptions = createBaseBuildOptions(mode, rootDir);
 
   return {
@@ -76,8 +106,8 @@ export const createRendererBuildOptions = (mode: BuildMode, rootDir: string): Bu
       '.module.css': 'local-css'
     },
     plugins: [
-      createPostcssPluginWithoutModules(),
-      createRendererExternalsPlugin(),
+      createPostcssPluginWithoutModules(postcss),
+      createRendererExternalsPlugin({snapshotDependencies: stockSnapshot ? 'bundle' : 'external'}),
       createNodeBuiltinsPlugin(),
       createIgnoreImportsPlugin()
     ]
@@ -148,6 +178,23 @@ const mirrorRendererBundleToDistLib = async (rootDir: string) => {
   );
 };
 
+/** Example: createRendererTarget(process).runWatch(context) initializes only the selected renderer. */
+export function createRendererTarget(host: BuildHost, ports: RendererPorts = rendererPorts): TargetDescriptor {
+  return {
+    runOneShot: async ({mode, rootDir}) => {
+      const postcss = await initializeRendererPostcss(host, ports);
+      await copyRendererArtifacts({rootDir});
+      await build(createRendererBuildOptions(mode, rootDir, host, postcss));
+      await mirrorRendererBundleToDistLib(rootDir);
+    },
+    runWatch: async ({mode, rootDir}) => {
+      const postcss = await initializeRendererPostcss(host, ports);
+      await copyRendererArtifacts({rootDir});
+      return watchBuild(createRendererBuildOptions(mode, rootDir, host, postcss));
+    }
+  };
+}
+
 const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
   return {
     'hyper-app': {
@@ -159,17 +206,7 @@ const createTargetDescriptors = (): Record<BuildTarget, TargetDescriptor> => {
         return null;
       }
     },
-    renderer: {
-      runOneShot: async ({mode, rootDir}) => {
-        await copyRendererArtifacts({rootDir});
-        await build(createRendererBuildOptions(mode, rootDir));
-        await mirrorRendererBundleToDistLib(rootDir);
-      },
-      runWatch: async ({mode, rootDir}) => {
-        await copyRendererArtifacts({rootDir});
-        return watchBuild(createRendererBuildOptions(mode, rootDir));
-      }
-    },
+    renderer: createRendererTarget(process),
     cli: {
       runOneShot: async ({mode, rootDir}) => {
         await build(createCliBuildOptions(mode, rootDir));
@@ -238,8 +275,7 @@ export const runEsbuild = async (options: RunEsbuildOptions) => {
  *
  * @returns An esbuild plugin that wraps and re-emits captured PostCSS handlers.
  */
-const createPostcssPluginWithoutModules = (): Plugin => {
-  const basePlugin = postcssPlugin();
+const createPostcssPluginWithoutModules = (basePlugin: Plugin): Plugin => {
   return {
     ...basePlugin,
     name: 'postcss-no-modules',

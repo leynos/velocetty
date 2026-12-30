@@ -1,0 +1,258 @@
+name: Weekly packages
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/weekly.yml'
+      - 'scripts/weekly/**'
+      - 'test/e2e/weekly-smoke.ts'
+      - 'test/e2e/weekly-smoke-proof.ts'
+      - 'test/e2e/weekly-smoke-windows.ts'
+      - 'bin/package-linux.ts'
+      - 'bin/package-linux/**'
+  schedule:
+    - cron: '30 4 * * 1'
+  workflow_dispatch:
+    inputs:
+      cleanup:
+        description: 'Only retry retention for a published week'
+        type: boolean
+        default: false
+      cleanup_tag:
+        description: 'Optional previous weekly-YYYY-MM-DD for cleanup only'
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: weekly-${{ github.event.pull_request.number || 'publication' }}
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  plan:
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.ref_name == github.event.repository.default_branch && github.ref_type == 'branch')
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLEANUP_TAG: ${{ inputs.cleanup_tag }}
+          CLEANUP_ONLY: ${{ inputs.cleanup }}
+        run: |
+          if [[ -n "$CLEANUP_TAG" ]]; then
+            [[ "$CLEANUP_ONLY" == true ]]
+            [[ "$CLEANUP_TAG" =~ ^weekly-[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]
+            echo "tag=$CLEANUP_TAG" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)
+          day=$(date -u -d "$created" +%F)
+          offset=$(($(date -u -d "$day" +%u) - 1))
+          echo "tag=weekly-$(date -u -d "$day - $offset days" +%F)" >> "$GITHUB_OUTPUT"
+    permissions:
+      actions: read
+      contents: read
+  package:
+    # A runner can stall while closing the installer step. Bound the whole VM job.
+    timeout-minutes: 35
+    needs: plan
+    if: inputs.cleanup != true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-latest, system: linux, cpu: x86_64, arch: x64}
+          - {runner: ubuntu-24.04-arm, system: linux, cpu: aarch64, arch: arm64}
+          - {runner: windows-2022, system: windows, cpu: x86_64, arch: x64}
+          - {runner: windows-11-arm, system: windows, cpu: aarch64, arch: arm64}
+          - {runner: macos-15-intel, system: macos, cpu: x86_64, arch: x64}
+          - {runner: macos-15, system: macos, cpu: aarch64, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    env:
+      SYSTEM: ${{ matrix.system }}
+      ARCH: ${{ matrix.arch }}
+      CPU: ${{ matrix.cpu }}
+      WEEK: ${{ needs.plan.outputs.tag }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24.11.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version-file: package.json
+      - name: Prepare native tools
+        run: |
+          set -eu
+          test "$(node -p 'process.arch')" = "$ARCH"
+          test "$(bun -p 'process.arch')" = "$ARCH"
+          if [[ $SYSTEM == linux ]]; then
+            sudo apt-get update
+            sudo apt-get install -y rpm rpm2cpio cpio xvfb libgtk-3-0 libnss3
+            sh bin/install-nfpm.sh
+          fi
+          if [[ $ARCH == arm64 && $SYSTEM != macos ]]; then
+            echo SKIP_V8_SNAPSHOT=1 >> "$GITHUB_ENV"
+            echo SKIP_V8_SNAPSHOT_COPY=1 >> "$GITHUB_ENV"
+          fi
+      - name: Install
+        run: |
+          set -eu
+          if [[ $SYSTEM == windows ]]; then
+            bun install --frozen-lockfile --ignore-scripts
+            printf '%s\r\n' '@ECHO OFF' 'node "%~dp0\..\node-gyp\bin\node-gyp.js" %*' > node_modules/.bin/node-gyp.cmd
+            export PATH="$GITHUB_WORKSPACE/node_modules/.bin:$PATH"
+          fi
+          # The default postinstall attempts both architectures on an Intel Mac.
+          # Generate only this job's snapshot, so it never runs a foreign mksnapshot.
+          SKIP_V8_SNAPSHOT=1 bun install --frozen-lockfile
+          # Arm builds skip snapshot generation, which otherwise installs the host Electron binary.
+          if [[ $ARCH == arm64 && $SYSTEM != macos ]]; then
+            bun run install-electron
+          else
+            npm_config_arch="$ARCH" bun run v8-snapshot:arch
+          fi
+      - name: Calculate consecutive installer versions
+        run: python3 scripts/weekly/trial_cli.py versions "$WEEK" >> "$GITHUB_ENV"
+      - name: Build two consecutive target packages from this revision
+        run: |
+          set -eu
+          bun run build
+          if [[ $SYSTEM == windows ]]; then
+            python3 scripts/weekly/stage_conpty.py "$ARCH"
+          fi
+          mkdir -p target/previous
+          builder=(bun bin/run-electron-builder.mjs --publish never "--$ARCH")
+          case "$SYSTEM" in
+            linux)
+              "${builder[@]}" --linux dir
+              # Extracting the portable tarball under umask 022 must preserve
+              # the same modes that nFPM records for the installed application.
+              stage=dist/linux-unpacked
+              if [[ $ARCH == arm64 ]]; then stage=dist/linux-arm64-unpacked; fi
+              chmod -R u=rwX,go=rX "$stage"
+              bun bin/package-linux.ts "$ARCH" "$PREVIOUS_WEEK"
+              extension=rpm ;;
+            windows)
+              if [[ $CPU == aarch64 ]]; then
+                "${builder[@]}" --win zip "-c.extraMetadata.version=$PREVIOUS_VERSION"
+                extension=zip
+              else
+                "${builder[@]}" --win msi "-c.extraMetadata.version=$PREVIOUS_VERSION"
+                extension=msi
+              fi ;;
+            macos)
+              "${builder[@]}" --mac pkg "-c.extraMetadata.version=$PREVIOUS_VERSION"
+              extension=pkg ;;
+          esac
+          mv dist/*."$extension" "target/previous/Velocetty-$PREVIOUS_WEEK-$SYSTEM-$CPU.$extension"
+          case "$SYSTEM" in
+            linux) bun bin/package-linux.ts "$ARCH" "$WEEK" ;;
+            windows)
+              if [[ $CPU == aarch64 ]]; then
+                "${builder[@]}" --win zip "-c.extraMetadata.version=$CURRENT_VERSION"
+              else
+                "${builder[@]}" --win msi zip "-c.extraMetadata.version=$CURRENT_VERSION"
+              fi ;;
+            macos) "${builder[@]}" --mac pkg "-c.extraMetadata.version=$CURRENT_VERSION" ;;
+          esac
+          python3 scripts/weekly/native.py "$WEEK" "$SYSTEM" "$CPU"
+      - name: Check installation, upgrade, terminal and removal on the disposable runner
+        # Bound the whole trial even if a child process keeps a runner pipe open.
+        timeout-minutes: 15
+        env:
+          WEEKLY_INSTALL_TRIAL: 'true'
+          WEEKLY_RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: python3 scripts/weekly/trial_cli.py "$WEEK" "$SYSTEM" "$CPU"
+      - name: Retain failed MSI and terminal trial diagnostics
+        if: failure() && matrix.system == 'windows' && matrix.cpu == 'x86_64'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: msi-errors-${{ matrix.system }}-${{ matrix.cpu }}-${{ github.run_attempt }}
+          path: target/msi-logs/*/*.log
+          if-no-files-found: warn
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qualification-${{ matrix.system }}-${{ matrix.cpu }}
+          path: target/qualification/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: package-${{ matrix.system }}-${{ matrix.cpu }}
+          path: target/weekly/
+          if-no-files-found: error
+  verify:
+    needs: [plan, package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          pattern: package-*
+          path: artifacts
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          pattern: qualification-*
+          path: evidence
+          merge-multiple: true
+      - name: Match six target proofs to the nine uploaded packages
+        env:
+          WEEK: ${{ needs.plan.outputs.tag }}
+        run: python3 scripts/weekly/qualification_cli.py "$WEEK" "$GITHUB_SHA" artifacts evidence
+  publish:
+    needs: [plan, verify]
+    if: github.event_name != 'pull_request' && vars.WEEKLY_PUBLISH == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          pattern: package-*
+          path: artifacts
+      - run: python3 scripts/weekly/release_cli.py publish "$WEEK"
+        env:
+          WEEK: ${{ needs.plan.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+  retention:
+    needs: [plan, publish]
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' && vars.WEEKLY_PRUNE == 'true' && needs.plan.result == 'success' &&
+      (needs.publish.result == 'success' || inputs.cleanup == true)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.13'
+      - run: python3 scripts/weekly/release_cli.py prune "$WEEK"
+        env:
+          WEEK: ${{ needs.plan.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}

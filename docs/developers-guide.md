@@ -1448,6 +1448,28 @@ The repository now bundles with esbuild by default:
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
 
+Only on `win32` with `arm64`, `build/esbuild/run-esbuild.ts` must await
+`registerParcelWasm()` from `build/esbuild/parcel-wasm.ts` before importing
+`@chialab/esbuild-plugin-postcss`. The plugin loads Parcel transitively, so a
+static import would try the unavailable native binding before registration. See
+the [Windows arm64 build decisions](velocetty-design.md#windows-arm64-build).
+
+In `build/esbuild/run-esbuild.ts`, `createRendererTarget(host, ports)` provides
+the one-shot and watch commands. Both await
+`initializeRendererPostcss(host, ports)` before copying assets or starting
+esbuild. The host supplies the platform and architecture. The optional ports
+supply the registration and plugin loading functions. Importing the build
+module or selecting a different target leaves Parcel untouched.
+
+Pass the initialized plugin to
+`createRendererBuildOptions(mode, rootDir, host, postcss)`. This synchronous
+factory only assembles options. It calls
+`createRendererExternalsPlugin({snapshotDependencies: 'bundle'})` on Windows
+arm64 to bundle modules whose relative virtual paths would otherwise require
+the V8 snapshot. Setting `SKIP_V8_SNAPSHOT_COPY=1` also selects `bundle` on any
+host. Other hosts use `external` by default when the override is absent. Both
+policies keep bare imports such as React shared with plug-ins.
+
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
 Contract suites must stay in place and green before changing default build
@@ -1602,6 +1624,12 @@ package a specific staged build, run `bun bin/package-linux.ts x64` or
 architecture. The driver checks both Electron and Bun ELF headers against the
 selection and rejects mixed architectures.
 
+For a [weekly build](weekly-packages.md), pass a Monday tag as the optional
+second argument. For example, run
+`bun bin/package-linux.ts x64 weekly-2026-12-21`. Use a valid Monday in
+`weekly-YYYY-MM-DD` format. The driver rejects malformed dates, other weekdays
+and extra arguments. The Debian version stays unchanged.
+
 For a staged Wayland build, the presence of `hyper-electron` selects the
 launcher checks. Both `hyper` and `hyper-electron` must be executable. In
 `resources/bin`, the driver requires readable `hyper-start.mjs` and
@@ -1679,6 +1707,10 @@ binary header reads, sandbox helper validation, stage creation and removal,
 writes and process launches. The modules under `bin/package-linux/` divide the
 remaining work.
 
+- In `bin/package-linux/weekly-version.ts`,
+  `weeklyRpmVersion(baseVersion, weeklyTag)` validates the Monday tag and
+  derives the RPM version. For example, `4.0.0-canary.5` and
+  `weekly-2026-12-21` produce `4.0.0~weekly.20261221`.
 - In `plan.ts`, `packageArchitecture` reads the architecture from an ELF
   header. `linuxTarget` chooses the staging directory and package architecture.
   `planPackages` checks the staged binaries and prepares both package jobs. The
@@ -1771,17 +1803,133 @@ Windows runtime reliability baseline after roadmap item `1.4.15` Windows scope:
   `.mts` file in the repository checked out as CRLF even though its committed
   blob was LF-clean. When adding a file with an extension absent from
   `.gitattributes`, add the rule in the same change.
-- Windows aarch64 CI is currently blocked by upstream Bun distribution support.
-  Evidence (captured 2026-02-25): latest Bun release `bun-v1.3.9` (published
-  2026-02-08) includes `bun-windows-x64*` assets and no Windows arm64 asset.
-- Mitigation and ownership are tracked in `WINARM64-001` in
-  `docs/tracking-issues.md` (issue:
-  [#35](https://github.com/leynos/velocetty/issues/35), owner: `@leynos`).
-  Re-evaluate lane enablement when a Bun release publishes a Windows arm64
-  artefact and `setup-bun` supports it.
+- Node CI runs Windows x64 on `windows-2022` and arm64 on `windows-11-arm`.
+  Each lane checks that both Node and Bun match the runner architecture. Bun
+  1.4.3 provides the native Windows aarch64 archive used by setup-bun.
+- The arm64 lane sets `SKIP_V8_SNAPSHOT=1` to skip snapshot generation.
+  It sets `SKIP_V8_SNAPSHOT_COPY=1` to skip copying the snapshot. The snapshot
+  linker loads `leveldown`, which lacks a Windows arm64 binary.
+- Use the workspace's node-gyp 12.4.0 for native dependencies and the Electron
+  node-pty rebuild. Version 10 cannot discover Visual Studio 18.
+- On Windows arm64, PostCSS uses Parcel's bundled WebAssembly source maps
+  because Parcel ships no native binding for this target.
+- Each Windows lane builds a native NSIS installer because the package
+  includes the host Bun executable. Fast E2E tests launch Electron from
+  `win-unpacked` on x64 and `win-arm64-unpacked` on arm64.
 
 When preparing future Electron upgrades, update these anchors together and
 avoid merging partial baseline updates.
+
+## Weekly package tooling
+
+Use Python 3.13 and the standard library. From the repository root, run
+`python3 -m unittest discover -s scripts/weekly -v`. The read-only
+`weekly-policy` job in Node CI runs the same tests. They generate binary
+headers, check every proper subset of the nine-package matrix and shuffle
+release records with a fixed seed. The cleanup CLI test restricts `PATH` to a
+local fake GitHub CLI and supplies no credentials.
+
+The Windows installer suite uses `unittest.TestCase.setUp` as its per-test
+fixture because the hosted job uses standard-library discovery without pytest.
+Each case registers temporary directory cleanup before creating its two MSI
+fixtures. The offline process adapter records Windows Installer queries, so the
+inspection test can check that no installation or log creation took place.
+
+The [weekly workflow](../.github/workflows/weekly.yml) runs these components
+under `scripts/weekly/`.
+
+- `native.py <tag> <system> <cpu>` stages each format from the current native
+  build, verifies architectures and writes receipts after PTY smoke. For
+  example, the Linux Arm64 job passes `weekly-2026-12-21 linux aarch64`. To
+  exercise one installed executable independently, run
+  `bun test/e2e/weekly-smoke.ts /absolute/path/to/hyper` on a disposable
+  machine with a display. Use `xvfb-run -a` before Bun on headless Linux.
+- `installer_trial.py` builds a record for each disposable installer trial.
+  Run installer trials only on disposable GitHub-hosted runners. The workflow
+  sets a 15-minute installer step timeout. A stalled runner can exceed that
+  deadline, so the whole package job has a separate 35-minute limit. The MSI
+  and Windows smoke processes use null streams to avoid passing runner pipes to
+  descendants. Check the Python stage diagnostics and MSI error logs before
+  retrying a stalled runner. `runner_facts.py` translates the job environment
+  into typed facts and enforces the hosted-runner trial gate. `policy.py`
+  checks package and digest mappings. `artifacts.py` serializes the manifest and
+  `release_payload.py` parses it, retaining the digest of the original content.
+  `linux_installer.py` exercises a Fedora RPM upgrade and removal and verifies
+  a sandboxed terminal on the hosted VM. `macos_installer.py` checks PKG
+  receipts, signing status and removal. `windows_installer.py` checks x86-64
+  MSI upgrade, removal and Authenticode status. `stage_conpty.py` sets aside
+  the other architecture's ConPTY helpers before packaging. Windows Arm64 uses
+  a portable ZIP smoke test pending #470. `qualification_io.py` reads the job
+  records for `qualification_cli.py`, which invokes the pure validator and
+  prints the result. `qualification.py` checks five installer records and one
+  portable record against the nine packages before the publication job can
+  start. It checks receipt identities and JSON structure.
+  `qualification_policy.py` evaluates typed installer and portable evidence,
+  including observed version order, PTY and signing requirements.
+- `native_types.py` defines injected `ProcessRunner`, `PackageMetadataPorts`
+  and `PackageArchitectureReader` ports. Its `NativeContext`, `NativePaths`,
+  `Runner` and `InstallerMetadata` values pass inputs to the adapters.
+  `native_packaging.py` stages the formats and reads package metadata.
+  `native_artifact_reader.py` defines the `ArtifactReader` filesystem port and
+  the `ArtifactMetadata` value. The `FILESYSTEM_ARTIFACT_READER` adapter
+  supplies all filesystem reads for the native payload, binary header and Linux
+  launcher validators. Tests can supply an in-memory reader.
+  `native_payload.py` verifies executable contents and snapshot placement. It
+  delegates Linux launcher and Chromium sandbox validation to
+  `native_linux_payload.py`. `native_binary.py` reads executable architecture.
+  `native_smoke.py` runs package checks. `native_receipt.py` writes checked job
+  records. `native_cli.py` binds the command-line entry point in `native.py`.
+  `policy.py` composes the package matrix in `weekly_targets.py` with the
+  ownership, completeness and retention rules in `release_records.py`. These
+  three policy modules operate on supplied data without I/O.
+- `trial_cli.py` supplies platform adapters, installation roots and file
+  metadata queries to the installer trial and persists receipts. `trial_io.py`
+  supplies temporary workspaces and stage reporting. `tree_compare.py` reads
+  installed and extracted trees to compare contents and modes.
+  `windows_inspection.py` reads MSI metadata through injected process calls.
+  `windows_fixtures.py` supplies offline Windows test doubles.
+- `release_fixtures.py` supplies shared offline receipts and a release double
+  for the publication tests. It does not contact GitHub.
+- Linux and macOS trials report installer phases on standard error. Windows
+  x64 saves MSI errors and the terminal check’s `pty-smoke.log` under
+  `target/msi-logs/` on the disposable runner. Only failed jobs upload those
+  logs, separately from packages and receipts, for one day. Verbose MSI
+  property dumps are disabled.
+- `native_architecture.py` translates CPU aliases. Each packaging adapter
+  owns its build tree or installer labels.
+- `artifacts.py` reads the six downloaded jobs and builds the manifest bytes.
+  `release_payload.py` converts upload digests to bare hexadecimal values and
+  passes automation, marker and pre-release facts to `policy.py`. The policy
+  checks receipts, verifies ownership and selects older complete weeklies.
+  `release_cli.py` injects a reporter from `reporting.py` into both commands
+  for their release decisions. Pagination stays in `release_api.py`. The policy
+  receives a flat release collection.
+- `release_cli.py publish <tag>` validates the full matrix, finds or creates
+  the managed draft, uploads the assets and checks remote digests before
+  publishing. Draft preparation and upload are internal steps. The
+  `release_cli.py` entry point binds the workflow environment and passes
+  package names, digests and manifest bytes to the command. `release_ports.py`
+  defines release contracts and domain errors. `release_notes.py` renders
+  release notes. `artifacts.py` resolves and rechecks package digests just
+  before transport. `release_api.py` stages the checksum file during upload and
+  translates command failures to `ReleaseTransportError`. Malformed rows raise
+  `ReleasePayloadError`. Tag checks are silent. The command reports observed
+  transitions using `publication_events.py`, including any confirmed return to
+  draft state. A retry of a published release verifies assets and tag ownership
+  without issuing a write.
+- `release_cli.py prune <tag>` verifies the release snapshot and rechecks
+  eligibility, ownership and tag targets before each deletion. Only the
+  workflow should invoke these commands. Their preflight checks reduce stale
+  reads. The workflow's `weekly-publication` concurrency group serializes write
+  jobs.
+
+Windows Arm64 requires the native build changes in #367. The pinned builder
+still packages Arm64 binaries in an x64 MSI, which fails qualification.
+
+Leave `WEEKLY_PUBLISH` and `WEEKLY_PRUNE` unset during qualification. Each
+requires the exact value `true` to enable its job. The manual `cleanup` input
+skips building and publication and still requires the prune gate. Review the
+[qualification and recovery procedure](weekly-packages.md) first.
 
 ## GPU fallback launch switch
 

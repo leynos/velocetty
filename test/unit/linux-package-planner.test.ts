@@ -6,6 +6,7 @@ import {expect, test} from 'bun:test';
 import path from 'node:path';
 
 import {packageLinux, type PackageOptions, type PackagePorts, type PackageStaging} from '../../bin/package-linux';
+import {weeklyRpmVersion} from '../../bin/package-linux/weekly-version';
 import {linuxTarget, planPackages} from '../../bin/package-linux/plan';
 import {verifyNfpmVersion} from '../../bin/package-linux/nfpm';
 
@@ -51,10 +52,51 @@ for (const [label, stage, arch, machine] of [
     });
     expect(plan.config).toBe(`dist/nfpm-${label}.yaml`);
     expect(plan.jobs).toEqual(
-      ['deb', 'rpm'].map((format) => ({format, output: `dist/Hyper-1.2.3-${label}.${format}`}))
+      (['deb', 'rpm'] as const).map((format) => ({
+        format,
+        version: '1.2.3',
+        output: `dist/Hyper-1.2.3-${label}.${format}`
+      }))
     );
   });
 }
+
+test('derives strictly dated RPM versions that sort below the final stable release', () => {
+  const first = weeklyRpmVersion('4.0.0-canary.5', 'weekly-2026-12-21');
+  const second = weeklyRpmVersion('4.0.0-canary.5', 'weekly-2026-12-28');
+  expect(first).toBe('4.0.0~weekly.20261221');
+  expect(second).toBe('4.0.0~weekly.20261228');
+
+  for (const tag of ['weekly-2026-02-30', 'weekly-2026-12-28-extra', 'weekly-0000-01-03']) {
+    expect(() => weeklyRpmVersion('4.0.0-canary.5', tag)).toThrow();
+  }
+  expect(() => weeklyRpmVersion('4.0.0-canary.5', 'weekly-2026-12-22')).toThrow('Expected a Monday');
+  expect(weeklyRpmVersion('4.0.0', 'weekly-2026-12-21')).toBe(first);
+  for (const version of ['4.0.0-', '04.0.0', '4.0.0-canary.01']) {
+    expect(() => weeklyRpmVersion(version, 'weekly-2026-12-21')).toThrow('base version');
+  }
+});
+
+test('applies the weekly version to RPM only and preserves ordinary package versions', () => {
+  const bytes = header(62);
+  const plan = planPackages({
+    target: linuxTarget('x64'),
+    packageStage: 'dist/nfpm-x64-test',
+    iconStage: 'dist/nfpm-x64-test/icons',
+    sandboxHelper: 'dist/linux-unpacked/chrome-sandbox',
+    electron: bytes,
+    chromeSandbox: bytes,
+    bun: bytes,
+    template,
+    version: '4.0.0-canary.5',
+    weeklyTag: 'weekly-2026-12-21'
+  });
+  expect(plan.jobs).toEqual([
+    {format: 'deb', version: '4.0.0-canary.5', output: 'dist/Hyper-4.0.0-canary.5-x64.deb'},
+    {format: 'rpm', version: '4.0.0~weekly.20261221', output: 'dist/Hyper-4.0.0~weekly.20261221-x64.rpm'}
+  ]);
+  expect(plan.env.PACKAGE_VERSION).toBe('4.0.0-canary.5');
+});
 
 test('rejects an unsupported target, mixed staged runtimes and a mismatched tree', () => {
   expect(() => linuxTarget('ia32')).toThrow('Expected Linux x64 or arm64');

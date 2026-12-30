@@ -7,7 +7,11 @@ import {build as runEsbuildBuild, type BuildOptions} from 'esbuild';
 import {expect, setDefaultTimeout, test} from 'bun:test';
 
 import {copyHyperAppArtifacts, copyRendererArtifacts} from '../../build/esbuild/copy-artefacts';
-import {createCliBuildOptions, createRendererBuildOptions} from '../../build/esbuild/run-esbuild';
+import {
+  createCliBuildOptions,
+  createRendererBuildOptions,
+  initializeRendererPostcss
+} from '../../build/esbuild/run-esbuild';
 import {
   shouldIgnoreImportPath,
   createIgnoreImportsPlugin
@@ -60,7 +64,12 @@ test('translation: CSS Modules are bundled with scoped class names in renderer b
   const rootDir = await createTempDir();
   try {
     // Verify the renderer build options include CSS Module loader configuration
-    const rendererOptions = createRendererBuildOptions('development', rootDir);
+    const rendererOptions = createRendererBuildOptions(
+      'development',
+      rootDir,
+      process,
+      await initializeRendererPostcss(process)
+    );
     expect(rendererOptions.loader?.['.module.css']).toBe('local-css');
 
     const cssPath = path.join(rootDir, 'fixture.module.css');
@@ -282,10 +291,11 @@ test('plugin validation: node built-ins are externalized for runtime resolution'
   expect(bundleOutput.includes('require("node:fs")')).toBe(true);
 });
 
-test('translation: build options keep source maps in development and minify in production', () => {
+test('translation: build options keep source maps in development and minify in production', async () => {
   const rootDir = path.join(tmpdir(), 'velocetty-esbuild-options');
-  const developmentRenderer = createRendererBuildOptions('development', rootDir);
-  const productionRenderer = createRendererBuildOptions('production', rootDir);
+  const postcss = await initializeRendererPostcss(process);
+  const developmentRenderer = createRendererBuildOptions('development', rootDir, process, postcss);
+  const productionRenderer = createRendererBuildOptions('production', rootDir, process, postcss);
   const developmentCli = createCliBuildOptions('development', rootDir);
   const productionCli = createCliBuildOptions('production', rootDir);
 
@@ -319,7 +329,12 @@ test('translation: renderer build removes styled-jsx syntax', async () => {
       ].join('\n')
     );
 
-    const rendererOptions = createRendererBuildOptions('development', rootDir);
+    const rendererOptions = createRendererBuildOptions(
+      'development',
+      rootDir,
+      process,
+      await initializeRendererPostcss(process)
+    );
     const buildResult = await runEsbuildBuild({
       ...rendererOptions,
       entryPoints: [entryPoint],

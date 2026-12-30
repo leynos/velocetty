@@ -12,6 +12,8 @@
   - [Configuration architecture](configuration-architecture.md)
   - [Command dispatch architecture](command-dispatch-architecture.md)
   - [Developers' guide](developers-guide.md)
+  - [Installing weekly builds](#installing-weekly-builds)
+  - [Weekly package qualification](weekly-packages.md)
   - [ADR 007](adrs/adr-0007-keybindings-json5-storage.md)
   - [ADR 008](adrs/adr-0008-velocetty-configuration-directory.md)
   - [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
@@ -43,6 +45,62 @@ shell selects.
 
 To remove the package, run `sudo apt remove hyper` or `sudo dnf remove hyper`
 with the original package manager.
+
+## Installing weekly builds
+
+Weekly builds are experimental. Publication stays disabled during
+qualification, when packages are unsigned. Once maintainers enable
+`WEEKLY_PUBLISH`, look for the pre-release **Velocetty weekly-YYYY-MM-DD** on
+[GitHub Releases](https://github.com/leynos/velocetty/releases). Choose the
+stable **Latest** release for normal updates. Automatic updates default to the
+stable channel. Download subsequent weekly builds manually. Before changing
+channels, read the
+[Linux migration notes](migration-linux-packages.md#switch-between-weekly-and-stable-rpms).
+
+Choose `x86_64` for Intel or AMD 64-bit machines, or `aarch64` for Arm64
+machines, including Apple silicon. Download the matching package and
+`SHA256SUMS` into an empty directory.
+
+| System         | Installer | Portable archive |
+| -------------- | --------- | ---------------- |
+| Linux          | RPM       | tar.gz           |
+| Windows x86-64 | MSI       | ZIP              |
+| Windows Arm64  | None      | ZIP              |
+| macOS          | PKG       | None             |
+
+On Linux, run the following command in the download directory. Check that the
+selected file reports `OK`.
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS
+```
+
+On Windows, use PowerShell to compare the printed SHA-256 digest with the line
+for the same filename. For a portable archive, replace `*.msi` with `*.zip`.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\*.msi
+Get-Content .\SHA256SUMS
+```
+
+On macOS, compare `shasum -a 256 ./*.pkg` with the matching line. Stop if the
+digest differs or the filename is missing. A checksum alone cannot establish
+who signed a package.
+
+On an RPM-based Linux system with DNF, install the verified RPM using
+`sudo dnf install ./Velocetty-*.rpm`. For the portable build, extract
+`tar -xzf Velocetty-*.tar.gz` in a fresh directory and launch `./hyper`. The
+portable build may fail to start where unprivileged user namespaces are
+disabled. The hosted trial uses an installed sandbox helper. On RPM-based
+systems, install the RPM to provide that helper and keep the sandbox enabled.
+
+On Windows, open the MSI and follow its prompts, or use **Extract All** on the
+ZIP and start `Hyper.exe`. On macOS, open the PKG and follow Installer. Respect
+operating system warnings about unsigned builds.
+
+See [weekly qualification](weekly-packages.md) and the
+[maintainer instructions](developers-guide.md#weekly-package-tooling) for the
+schedule and retention policy.
 
 ## Where configuration lives
 

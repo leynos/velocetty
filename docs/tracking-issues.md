@@ -348,13 +348,11 @@ Issue: [#35](https://github.com/leynos/velocetty/issues/35)
 
 ### WINARM64-001 summary
 
-- Roadmap item `1.4.15` currently uses the blocker path for Windows aarch64
-  because Bun does not publish a Windows arm64 runtime artefact.
-- Evidence captured on 2026-02-25 from the latest Bun release
-  (`bun-v1.3.9`, published 2026-02-08): assets include `bun-windows-x64*` and
-  no Windows arm64 asset.
-- Mitigation: keep Windows x64 CI as the required host-platform lane and
-  re-evaluate Windows aarch64 lane enablement on each Bun release.
+- [Bun 1.4.3](https://github.com/oven-sh/bun/releases/tag/bun-v1.4.3)
+  publishes `bun-windows-aarch64.zip`. The pinned setup action selects the
+  native archive on Windows arm64 from Bun 1.3.10 onwards.
+- Node CI includes `windows-11-arm`. Record a passing hosted run in #35
+  before closing the issue.
 
 ### WINARM64-001 exit criteria
 

@@ -81,12 +81,30 @@ function withFixture(check: (root: string) => void) {
   }
 }
 
-function run(cwd: string, arch: string, failFormat = '') {
-  return Bun.spawnSync([process.execPath, script, arch], {
+function run(cwd: string, arch: string, failFormat = '', weeklyTag?: string) {
+  const args = [process.execPath, script, arch];
+  if (weeklyTag !== undefined) args.push(weeklyTag);
+  return Bun.spawnSync(args, {
     cwd,
     env: {...process.env, PATH: cwd, FAIL_FORMAT: failFormat}
   });
 }
+
+linuxTest('passes the weekly tag through to RPM metadata only', () => {
+  withFixture((root) => {
+    stage(root, 'linux-unpacked', 62);
+    const tag = 'weekly-2026-12-21';
+    const result = run(root, 'x64', '', tag);
+    expect(result.exitCode).toBe(0);
+    const calls = readFileSync(path.join(root, 'calls'), 'utf8').trim().split('\n');
+    expect(calls.map((call) => call.split(' ').slice(0, 2))).toEqual([
+      ['amd64', version],
+      ['amd64', '4.0.0~weekly.20261221']
+    ]);
+    expect(calls[0]).toContain(`-t dist/Hyper-${version}-x64.deb`);
+    expect(calls[1]).toContain('-t dist/Hyper-4.0.0~weekly.20261221-x64.rpm');
+  });
+});
 
 linuxTest('the command line refuses binary and manifest overrides before probing', () => {
   withFixture((cwd) => {

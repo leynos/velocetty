@@ -98,6 +98,7 @@ export type PackagePaths = Readonly<{
 
 /** Paths, I/O ports and staging operations injected into packageLinux. */
 export type PackageOptions = Readonly<{
+  weeklyTag?: string | undefined;
   ports?: PackagePorts;
   staging?: PackageStaging;
   paths?: PackagePaths;
@@ -149,10 +150,10 @@ function buildPackages(
   {nfpmBinaryPath}: PackagePaths,
   plan: ReturnType<typeof planPackages>
 ) {
-  for (const {format, output} of plan.jobs) {
+  for (const {format, output, version: packageVersion} of plan.jobs) {
     const build = ports.build({
       command: [nfpmBinaryPath, 'package', '-f', plan.config, '-p', format, '-t', output],
-      env: plan.env
+      env: {...plan.env, PACKAGE_VERSION: packageVersion}
     });
     if (build.kind === 'unavailable') throw new Error(`Could not start nFPM for ${output}`, {cause: build.cause});
     if (!build.result) throw new Error(`nFPM failed to create ${output}`);
@@ -204,7 +205,8 @@ export async function packageLinux(label: string = process.arch, options: Packag
       chromeSandbox,
       bun,
       template,
-      version
+      version,
+      weeklyTag: options.weeklyTag
     });
     await ports.write(plan.config, plan.manifest);
     buildPackages(ports, paths, plan);
@@ -214,7 +216,7 @@ export async function packageLinux(label: string = process.arch, options: Packag
 }
 
 if (import.meta.main) {
-  const [label, ...unexpected] = process.argv.slice(2);
+  const [label, weeklyTag, ...unexpected] = process.argv.slice(2);
   if (unexpected.length > 0) throw new Error('Unexpected package option');
-  await packageLinux(label);
+  await packageLinux(label, {weeklyTag});
 }

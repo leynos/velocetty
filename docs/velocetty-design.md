@@ -214,6 +214,18 @@ explicit extension points.
 
 
 
+### Windows arm64 build
+
+The Windows arm64 CI lane uses native Node and Bun throughout because the
+installer ships the build host's Bun executable. Use node-gyp 12.x to discover
+Visual Studio 18 for native modules. Skip optional V8 snapshot generation and
+copying because the linker requires a missing arm64 build of `leveldown`.
+Bundle the renderer dependencies normally supplied by the snapshot. Load
+Parcel's WebAssembly source-map binding before PostCSS on this platform because
+the native binding is unavailable. The
+[build guide](developers-guide.md#esbuild-build-pipeline-and-safeguards)
+records the registration order and platform checks.
+
 ## Proposed target architecture
 
 
@@ -2260,6 +2272,17 @@ The PRD calls out instrumentation early.[^prd] Minimum:
 - Plugin provider timings (decoration providers, command handlers).
 
 
+
+### Weekly release boundaries
+
+The weekly package policy evaluates typed records without accessing a runner or
+GitHub. Native process adapters build and inspect packages. The GitHub adapter
+resolves package names and checks digests again before upload. Publication
+requires a complete, qualified matrix. Retention independently verifies
+ownership, completeness and tag targets before each deletion. Both operations
+remain disabled pending release trials. See the
+[weekly package tooling](developers-guide.md#weekly-package-tooling) and
+[ADR 014](adrs/adr-0014-weekly-publication.md).
 
 ## Implementation plan
 
