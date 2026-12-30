@@ -1,4 +1,7 @@
-/** @file Installs the Hyper CLI helper by adding links or PATH entries. */
+/**
+ * @file Installs the Hyper CLI helper by adding links or PATH entries.
+ * Windows registry and environment access remains outside CliInstallPorts.
+ */
 import {existsSync, readlink, symlink} from 'node:fs';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -9,6 +12,7 @@ import {mkdirpSync} from 'fs-extra';
 import * as Registry from 'native-reg';
 import type {ValueType} from 'native-reg';
 import sudoPrompt from 'sudo-prompt';
+import {defaultPackagedLinkPath, hasPackagedLink} from './packaged-cli';
 import {errorCode} from './error-code';
 import {isString} from './runtime-guards';
 
@@ -273,30 +277,56 @@ const reportInstalled = (body: string): InstallReport => ({title: 'Hyper CLI ins
 
 const reportFailure = (body: string): InstallReport => ({title: 'Hyper CLI installation failed', body});
 
-export const installCLI = async (withNotification: boolean) => {
-  if (process.platform === 'win32') {
+/** Keep the command's environment and effects explicit for each invocation. */
+type CliInstallPorts = Readonly<{
+  platform: NodeJS.Platform;
+  isAppImage: boolean;
+  readLink: (name: string) => Promise<string>;
+  addSymlink: (silent: boolean) => Promise<void>;
+  report: typeof logNotify;
+}>;
+
+const systemPorts = (): CliInstallPorts => ({
+  platform: process.platform,
+  isAppImage: Boolean(process.env.APPIMAGE),
+  readLink,
+  addSymlink,
+  report: logNotify
+});
+
+async function installUnixCli(withNotification: boolean, ports: CliInstallPorts) {
+  // AppImages are mounted on run at a temporary path, don't create symlink
+  if (ports.isAppImage) {
+    console.log('Skipping CLI symlink creation as it is an AppImage install');
+    return;
+  }
+  try {
+    if (ports.platform === 'linux' && (await hasPackagedLink(cliScriptPath, ports.readLink))) {
+      ports.report(withNotification, reportInstalled(`The system package provides ${defaultPackagedLinkPath}.`));
+      return;
+    }
+    await ports.addSymlink(!withNotification);
+    ports.report(withNotification, reportInstalled(`Symlink created at ${cliLinkPath}`));
+  } catch (error) {
+    ports.report(withNotification, reportFailure(`${error}`));
+  }
+}
+
+/** For example, startup uses `installCLI(false)` to avoid interactive prompts. */
+export const installCLI = async (withNotification: boolean, ports: CliInstallPorts = systemPorts()) => {
+  if (ports.platform === 'win32') {
     try {
       await addBinToUserPath();
-      logNotify(
+      ports.report(
         withNotification,
         reportInstalled('You may need to restart your computer to complete this installation process.')
       );
     } catch (error) {
-      logNotify(withNotification, reportFailure(`Failed to add Hyper CLI path to user PATH ${error}`));
+      ports.report(withNotification, reportFailure(`Failed to add Hyper CLI path to user PATH ${error}`));
     }
-  } else if (process.platform === 'darwin' || process.platform === 'linux') {
-    // AppImages are mounted on run at a temporary path, don't create symlink
-    if (process.env.APPIMAGE) {
-      console.log('Skipping CLI symlink creation as it is an AppImage install');
-      return;
-    }
-    try {
-      await addSymlink(!withNotification);
-      logNotify(withNotification, reportInstalled(`Symlink created at ${cliLinkPath}`));
-    } catch (error) {
-      logNotify(withNotification, reportFailure(`${error}`));
-    }
+  } else if (ports.platform === 'darwin' || ports.platform === 'linux') {
+    await installUnixCli(withNotification, ports);
   } else {
-    logNotify(withNotification, reportFailure(`Unsupported platform ${process.platform}`));
+    ports.report(withNotification, reportFailure(`Unsupported platform ${ports.platform}`));
   }
 };

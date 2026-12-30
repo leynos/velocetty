@@ -1573,6 +1573,138 @@ Linux runtime reliability baseline after roadmap item `1.4.15` Linux scope:
   before other gates and keep `npm_config_node_gyp` pointed at the workspace
   `node-gyp` entrypoint in CI jobs that rebuild native modules.
 
+### Build Linux packages with nFPM
+
+For the Debian and RPM packages alone, use the following commands on Linux. The
+first downloads nFPM 2.49.0 for Linux x86-64 or Arm64 and checks the archive
+against the pinned SHA-256 digest before extracting it. It requires curl, tar
+and GNU coreutils. Stage Electron with the same directory build used in CI. The
+final command packages that existing directory. The packaging host needs this
+checkout's installed Electron runtime for `nativeImage`, but does not need
+electron-builder or an external image converter.
+
+```sh
+sh bin/install-nfpm.sh
+make build-fast
+make package-linux
+```
+
+To reuse a staged build from this revision, skip `make build-fast`. The driver
+only accepts nFPM 2.49.0 at `target/bin/nfpm`, installed from a
+checksum-verified archive. It ignores other copies on `PATH`. If
+`/usr/bin/hyper` already points at the bundled script, start-up leaves
+`/usr/local/bin` alone so uninstall removes the CLI.
+
+The native directory is `dist/linux-unpacked` on x64 and
+`dist/linux-arm64-unpacked` on Arm64. Leave the directory names unchanged. To
+package a specific staged build, run `bun bin/package-linux.ts x64` or
+`bun bin/package-linux.ts arm64` directly. The Make target selects the host
+architecture. The driver checks both Electron and Bun ELF headers against the
+selection and rejects mixed architectures.
+
+For a staged Wayland build, the presence of `hyper-electron` selects the
+launcher checks. Both `hyper` and `hyper-electron` must be executable. In
+`resources/bin`, the driver requires readable `hyper-start.mjs` and
+`hyper-ozone.mjs` files. The public `hyper` entry must match the non-empty
+`resources/bin/hyper-launch` script. The driver checks the ELF architecture of
+`hyper-electron` and `resources/bin/bun` against the selected target.
+
+The runtime dependencies in `build/linux/nfpm.yaml` include `alsa-lib` and
+`mesa-libgbm` for RPM, and `libasound2` and `libgbm1` for deb. Check both
+formats on clean systems whenever either dependency list changes.
+
+The package driver copies the staged tree for packaging and removes only its
+root `chrome-sandbox` from that copy. nFPM adds the staged Electron helper as a
+separate file with owner and group `root` and mode `04755`. The original
+staging tree is unchanged. Archive checks confirm that this is the only setuid
+or setgid entry in either format. The disposable-container smoke test checks
+the installed ownership and mode. A separate VM launches Hyper with Chromium's
+sandbox enabled.
+
+The driver writes `dist/nfpm-<arch>.yaml` from `build/linux/nfpm.yaml`. It
+takes the version from `app/package.json`. nFPM encodes the prerelease
+separator as a tilde for package ordering. Both formats install the staged tree
+in `/opt/Hyper` and a desktop entry declaring the SSH URL scheme. The manifest
+uses the artwork selected in `build/icon.icns`, including the canary source
+when the workflow selects it. The package retains all nine hicolor sizes: 16,
+32, 48, 64, 96, 128, 256, 512 and 1,024 pixels. It copies the six available PNG
+chunks from ICNS and uses Electron `nativeImage` to create the 16, 48 and
+96-pixel variants at package time. The deep archive check builds standard and
+canary packages and compares every installed icon with the rendered source set.
+A package-owned `/usr/bin/hyper` link replaces install and removal scripts.
+This leaves user-managed links in `/usr/local/bin` alone.
+
+The deep Linux workflow checks both archive formats with standard and canary
+artwork after staging the app. To repeat that check locally, install `dpkg-deb`,
+`rpm`, `rpm2cpio`, `cpio`, GNU diffutils and desktop-file-utils. Run the
+following from the repository root. It builds both variants, extracts each
+archive into temporary directories under `dist` and checks the payload,
+executable bits, link, desktop files and all nine packaged icons.
+
+```sh
+bash test/e2e/linux-packages.sh
+```
+
+For pull requests and pushes, the Linux build also creates an x64 Debian
+package and uploads it to `linux-package-sandboxed-launch`. That job runs on a
+separate GitHub-hosted Ubuntu VM. `test/e2e/linux-package-installed-vm.sh`
+installs the package, checks the root-owned mode-04755 sandbox helper, launches
+the installed app as the unprivileged runner under Xvfb, checks the renderer
+and package-owned CLI markers, then removes the package. The app launch keeps
+Chromium's sandbox enabled.
+
+The deep Linux job also runs `bash test/e2e/linux-package-installed.sh`. Use
+Docker with access to the distribution images and package repositories. Keep
+the current build in `dist/app` alongside its unpacked stage and both archives.
+The script compares the staged CLI installer with the local build before
+copying the packages into disposable containers.
+
+The container test installs the Debian package on Ubuntu 24.04 and the RPM on
+Fedora 43. It checks the system link, runs the CLI and verifies that a writable
+local directory gains no competing link. It removes each package and checks
+both link locations again.
+
+On a disposable target system, install the native package and check that
+`gio mime x-scheme-handler/ssh` lists `hyper.desktop`. Launch Hyper and run a
+command in its terminal to confirm that the PTY module loads on the target's
+glibc. Remove the package and verify that its files are gone. Repeat on each
+supported architecture before adopting this path for weekly releases. The
+default multi-format workflow still uses the RPM baseline below.
+[ADR 013](adrs/adr-0013-linux-nfpm.md) records the trade-offs.
+
+#### Linux package and CLI adapters
+
+`bin/package-linux.ts` supplies `PackagePorts` for file reads, permissions,
+binary header reads, sandbox helper validation, stage creation and removal,
+writes and process launches. The modules under `bin/package-linux/` divide the
+remaining work.
+
+- In `plan.ts`, `packageArchitecture` reads the architecture from an ELF
+  header. `linuxTarget` chooses the staging directory and package architecture.
+  `planPackages` checks the staged binaries and prepares both package jobs. The
+  planner tests use in-memory inputs and need no filesystem access.
+- `bin/package-linux.ts` calls `bin/package-linux/render-icons.mjs` through
+  `iconRendererPath`. It passes the selected ICNS source and then the output
+  directory. The helper writes nine hicolor PNG files. Electron `nativeImage`
+  generates the 16, 48 and 96-pixel variants. The comparison test reads the
+  standard artwork from Git so it also works after a local canary selection.
+  The archive test checks the selected artwork.
+- `launcher.ts` locates the Electron executable. For a wrapped stage it checks
+  the launcher's contents, helper scripts and permissions before returning
+  `hyper-electron` for the architecture check.
+- `nfpm.ts` checks the tool's version output against the required release.
+
+In `app/utils/cli-install.ts`, `installCLI` accepts a second argument of type
+`CliInstallPorts`. The default `systemPorts()` supplies `platform`,
+`isAppImage`, `readLink`, `addSymlink` and `report`. Tests can substitute these
+operations without changing the host's links.
+
+In `app/utils/packaged-cli.ts`, `defaultPackagedLinkPath` names
+`/usr/bin/hyper`. On Linux, `hasPackagedLink` compares the link target with the
+bundled CLI script path. An exact match prevents a competing local link. A
+missing path (`ENOENT`) or a non-link (`EINVAL`) returns false. The helper
+rethrows other errors so the installer reports the failure.
+
 ### RPM packaging baseline on RPM 6 hosts
 
 Ubuntu 26.04, and therefore the current `ubuntu-latest` runner, ships RPM 6.

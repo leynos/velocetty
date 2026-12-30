@@ -1,0 +1,50 @@
+name: hyper
+arch: ${PACKAGE_ARCH}
+platform: linux
+version: ${PACKAGE_VERSION}
+maintainer: ZEIT, Inc. <team@zeit.co>
+vendor: ZEIT, Inc.
+homepage: https://github.com/leynos/velocetty
+license: MIT
+description: A terminal built on web technologies
+section: utils
+priority: optional
+contents:
+  - src: ${PACKAGE_STAGE}/
+    dst: /opt/Hyper
+    type: tree
+  - src: ${PACKAGE_SANDBOX_HELPER}
+    dst: /opt/Hyper/chrome-sandbox
+    expand: true
+    file_info:
+      owner: root
+      group: root
+      mode: 04755
+  - src: build/linux/velocetty.desktop
+    dst: /usr/share/applications/hyper.desktop
+  - src: ${PACKAGE_ICON_STAGE}/icon_16.png
+    dst: /usr/share/icons/hicolor/16x16/apps/hyper.png
+  - src: ${PACKAGE_ICON_STAGE}/icon_32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/hyper.png
+  - src: ${PACKAGE_ICON_STAGE}/icon_48.png
+    dst: /usr/share/icons/hicolor/48x48/apps/hyper.png
+  - src: ${PACKAGE_ICON_STAGE}/icon_64.png
+    dst: /usr/share/icons/hicolor/64x64/apps/hyper.png
+  - src: ${PACKAGE_ICON_STAGE}/icon_96.png
+    dst: /usr/share/icons/hicolor/96x96/apps/hyper.png
+  - src: ${PACKAGE_ICON_STAGE}/icon_128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/hyper.png
+  - src: ${PACKAGE_ICON_STAGE}/icon_256.png
+    dst: /usr/share/icons/hicolor/256x256/apps/hyper.png
+  - src: ${PACKAGE_ICON_STAGE}/icon_512.png
+    dst: /usr/share/icons/hicolor/512x512/apps/hyper.png
+  - src: ${PACKAGE_ICON_STAGE}/icon_1024.png
+    dst: /usr/share/icons/hicolor/1024x1024/apps/hyper.png
+  - src: /opt/Hyper/resources/bin/hyper
+    dst: /usr/bin/hyper
+    type: symlink
+overrides:
+  rpm:
+    depends: [gtk3, libnotify, nss, libXScrnSaver, libXtst, xdg-utils, at-spi2-core, libuuid, alsa-lib, mesa-libgbm]
+  deb:
+    depends: [libgtk-3-0, libnotify4, libnss3, libxss1, libxtst6, xdg-utils, libatspi2.0-0, libuuid1, libasound2, libgbm1]

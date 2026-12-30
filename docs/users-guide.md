@@ -17,6 +17,33 @@
   - [ADR 010](adrs/adr-0010-settings-tab-hosting-and-persistence.md)
   - [Settings tab architecture](settings-tab-architecture.md)
 
+## Installing a Linux package
+
+For a trusted
+[local build](developers-guide.md#build-linux-packages-with-nfpm), choose the
+package for the target distribution and processor. In the directory containing
+the package, replace the example filename with the actual filename.
+
+For x64, choose `Hyper-version-x64.deb` or `Hyper-version-x64.rpm`. For Arm64,
+choose `Hyper-version-arm64.deb` or `Hyper-version-arm64.rpm`. See the
+[4.0.0 migration guide](migration-linux-packages.md) for an existing local CLI.
+
+On Debian or Ubuntu, run `sudo apt install ./Hyper-version-x64.deb`. On Fedora
+or Rocky Linux, run `sudo dnf install ./Hyper-version-x64.rpm`. The package
+installs the application in `/opt/Hyper` and registers a desktop entry for SSH
+links. It also installs Electron's `chrome-sandbox` as a root-owned setuid
+helper so Chromium can retain its sandbox where unprivileged user namespaces
+are unavailable. Start Hyper from the application menu or run `/usr/bin/hyper`.
+
+The package owns the `/usr/bin/hyper` link. When it points to the bundled
+script, the application leaves `/usr/local/bin` alone. The CLI installation
+notification then reports that the system package provides the command. If
+`hyper` starts an older copy, run `command -v hyper` to check which path the
+shell selects.
+
+To remove the package, run `sudo apt remove hyper` or `sudo dnf remove hyper`
+with the original package manager.
+
 ## Where configuration lives
 
 Velocetty reads configuration from a Velocetty-named directory. A Hyper-named
