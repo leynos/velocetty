@@ -235,5 +235,10 @@ export const createConfigSourceLoader = (dependencies: ConfigSourceLoaderDepende
 
   const getDefaultConfig = defaultsQuery.getDefaultConfig;
 
-  return {getDefaultConfig, load, loadDefaultsOnly: getDefaultConfig};
+  // Settings can open after a refusal, without having seen the accepted file.
+  // Return a copy so a reader cannot change a later reload's fallback.
+  const getRetainedUserConfig = () =>
+    activeUserConfig?.fallbackBasis === 'last-known-good' ? cloneRawConfig(activeUserConfig.config) : undefined;
+
+  return {getDefaultConfig, getRetainedUserConfig, load, loadDefaultsOnly: getDefaultConfig};
 };

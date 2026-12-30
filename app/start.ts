@@ -188,6 +188,7 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
       configPath: cfgPath,
       fileSystem,
       getConfigDefaults: config.getConfigDefaults,
+      getRetainedUserValues: config.getRetainedUserValues,
       getDefaultProfileName: config.getDefaultProfile,
       metrics: config.configMetrics,
       spans: config.configSpans,

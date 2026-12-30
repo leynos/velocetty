@@ -22,6 +22,8 @@ export type SettingsCompositionDependencies = {
   readonly fileSystem: ConfigFileSystemPort;
   /** The bundled defaults, read through the config root's query. */
   readonly getConfigDefaults: () => JsonObject;
+  /** The raw user layer accepted by the importer, before defaults or profile overlays. */
+  readonly getRetainedUserValues: () => JsonObject;
   readonly getDefaultProfileName: () => string;
   /** The process-wide counter tally. */
   readonly metrics: ConfigMetrics;
@@ -41,7 +43,7 @@ export type SettingsCompositionDependencies = {
  *
  * @example
  * ```ts
- * const service = createConfiguredSettingsService({configPath, fileSystem, getConfigDefaults, getDefaultProfileName, metrics, spans, log});
+ * const service = createConfiguredSettingsService({configPath, fileSystem, getConfigDefaults, getRetainedUserValues, getDefaultProfileName, metrics, spans, log, writerRuntime});
  * ```
  */
 export const createConfiguredSettingsService = (dependencies: SettingsCompositionDependencies): SettingsService =>
@@ -50,6 +52,7 @@ export const createConfiguredSettingsService = (dependencies: SettingsCompositio
     readDocument: createConfigDocumentReader({
       filePath: dependencies.configPath,
       fileKind: fileKindFor(dependencies.configPath),
+      getRetainedUserValues: dependencies.getRetainedUserValues,
       fileSystem: dependencies.fileSystem
     }).read,
     writer: createConfigWriterDependencies({

@@ -19,6 +19,7 @@ import type {JsonObject, JsonValue} from '@shared/types/json';
 /** Everything the reader needs to read one config file. */
 export type ConfigDocumentReaderDependencies = {
   readonly filePath: string;
+  readonly getRetainedUserValues?: () => JsonObject;
   /** How the file may be treated, decided by the composition root. */
   readonly fileKind: SettingsFileKind;
   readonly fileSystem: ConfigFileSystemPort;
@@ -53,6 +54,7 @@ const userValuesOf = (parsed: JsonValue): JsonObject =>
 export const createConfigDocumentReader = ({
   filePath,
   fileKind,
+  getRetainedUserValues,
   fileSystem
 }: ConfigDocumentReaderDependencies): ConfigDocumentReader => {
   const resolvedPath = asConfigFilePath(filePath);
@@ -74,7 +76,8 @@ export const createConfigDocumentReader = ({
       const result = fileSystem.readText(resolvedPath);
       if (result.kind === 'too-large') {
         return {
-          kind: 'unreadable',
+          kind: 'too-large',
+          userValues: getRetainedUserValues?.() ?? {},
           diagnostics: [diagnostic('/', 'The config file exceeds the source byte limit.', 'Reduce the file size.')]
         };
       }

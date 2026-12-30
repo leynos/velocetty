@@ -85,7 +85,7 @@ export const createSettingsService = (dependencies: SettingsServiceDependencies)
     if (read.kind === 'unparseable') {
       return {kind: 'refused', outcome: refusedOutcome('user-config-unparseable')};
     }
-    if (read.kind === 'unreadable') {
+    if (read.kind === 'unreadable' || read.kind === 'too-large') {
       return {kind: 'refused', outcome: refusedOutcome('user-config-unreadable')};
     }
     if (read.kind === 'invalid' && !read.diagnostics.some((item) => concernsKey(item, target.key))) {

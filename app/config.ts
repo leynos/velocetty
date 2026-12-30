@@ -97,7 +97,7 @@ const keybindingsService = createKeybindingsService({
 /** Whether the opt-in start-up trace is enabled for this process. */
 const isConfigImportDebugEnabled = (): boolean => process.env.DEBUG_CONFIG_IMPORT === '1';
 
-const {_import, getDefaultConfig} = createConfigImportModule({
+const {_import, getDefaultConfig, getRetainedUserConfig} = createConfigImportModule({
   _init,
   // The environment is read here, at the composition root, so the import
   // modules below take the flag as a dependency and stay testable without it.
@@ -167,6 +167,18 @@ export type ConfigurationSetupOptions = Readonly<{
   readonly fileSystem: ConfigFileSystemPort;
 }>;
 
+/** The bundled defaults, as the settings service reports them. */
+export const getConfigDefaults = (): JsonObject => defaultsConfigOf(getDefaultConfig());
+
+/**
+ * Return the accepted user layer when the source exceeds its byte limit.
+ * Example: a rejected first import leaves `getRetainedUserValues()` empty.
+ */
+export const getRetainedUserValues = (): JsonObject => {
+  const values = getRetainedUserConfig()?.config;
+  return isJsonObject(values) ? values : {};
+};
+
 /**
  * Runs the start-up import, then starts watching for configuration changes.
  *
@@ -180,9 +192,6 @@ export type ConfigurationSetupOptions = Readonly<{
  * setup(); // the application is now reading and watching its configuration
  * ```
  */
-/** The bundled defaults, as the settings service reports them. */
-export const getConfigDefaults = (): JsonObject => defaultsConfigOf(getDefaultConfig());
-
 export const setup = ({markerSink = silentMarkerSink, writeState, fileSystem}: ConfigurationSetupOptions) => {
   const configWatch = createConfigWatchRuntime({
     configTree,

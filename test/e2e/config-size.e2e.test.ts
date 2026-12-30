@@ -174,6 +174,10 @@ e2eTest(
         /\[config\] import decision phase=reload config=fallback cause=too-large\b/,
         'the bounded reload refusal'
       );
+      // The importer logs its decision before the Settings snapshot reaches the renderer.
+      await launched.page
+        .locator('#core-fontSize-control:disabled')
+        .waitFor({state: 'visible', timeout: outputTimeoutMs});
       const actualFontSize = await fontSize.inputValue();
       const fileAfterReload = await fs.readFile(configPath);
       expect(actualFontSize).toBe('16');

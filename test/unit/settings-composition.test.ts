@@ -8,6 +8,7 @@
  */
 import {expect, mock, test} from 'bun:test';
 
+import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
 import {createConfigMetrics} from '../../app/config/config-metrics';
 import {createConfigSpanRecorder} from '../../app/config/config-spans';
 import {createMemoryConfigFileSystem} from '../testUtils/config-file-port';
@@ -37,6 +38,7 @@ test('the service receives the config root defaults', () => {
     configPath: CONFIG_PATH,
     fileSystem: createMemoryConfigFileSystem(),
     getConfigDefaults,
+    getRetainedUserValues: () => ({}),
     getDefaultProfileName: () => 'default',
     metrics: createConfigMetrics(),
     spans: spans(),
@@ -78,6 +80,7 @@ test('the composed writer uses the supplied runtime and a read leaves the file u
     configPath: CONFIG_PATH,
     fileSystem,
     getConfigDefaults: () => ({}),
+    getRetainedUserValues: () => ({}),
     getDefaultProfileName: () => 'default',
     metrics: createConfigMetrics(),
     spans: spans(),
@@ -96,4 +99,33 @@ test('the composed writer uses the supplied runtime and a read leaves the file u
   expect(processId).toHaveBeenCalled();
   expect(recordWrittenText).toHaveBeenCalled();
   expect(service.readSnapshot().revision).toBe(1);
+});
+
+test('opening Settings after an oversized reload shows retained values without enabling edits', async () => {
+  const fileSystem = createMemoryConfigFileSystem();
+  const oversized = ' '.repeat(USER_FILE_MAX_BYTES.config + 1);
+  fileSystem.setFile(CONFIG_PATH, oversized);
+  const service = createConfiguredSettingsService({
+    configPath: CONFIG_PATH,
+    fileSystem,
+    getConfigDefaults: () => ({fontSize: 12}),
+    getRetainedUserValues: () => ({fontSize: 16}),
+    getDefaultProfileName: () => 'default',
+    metrics: createConfigMetrics(),
+    spans: spans(),
+    log: () => {},
+    writerRuntime: testRuntime()
+  });
+
+  const snapshot = service.readSnapshot();
+  expect(snapshot.fileStatus.kind).toBe('unreadable');
+  expect(snapshot.defaultValues.fontSize).toBe(12);
+  expect(snapshot.userValues.fontSize).toBe(16);
+  expect(await service.resetValue({scope: 'core', key: 'fontSize'})).toEqual({
+    kind: 'failed',
+    reason: 'user-config-unreadable'
+  });
+  expect(fileSystem.readFile(CONFIG_PATH)).toBe(oversized);
+  fileSystem.setFile(CONFIG_PATH, '{config: {fontSize: 22}}');
+  expect(service.readSnapshot().userValues.fontSize).toBe(22);
 });

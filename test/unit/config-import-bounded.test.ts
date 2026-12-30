@@ -22,6 +22,7 @@ test('oversized start-up keeps safe defaults and the existing bytes', async () =
     expect(result.report.config).toBe('fallback');
     expect(result.report.configCause).toBe('too-large');
     expect(result.report.fallbackBasis).toBe('defaults');
+    expect(harness.getRetainedUserConfig()).toBeUndefined();
     expect(readFileSync(harness.mockPaths.cfgPath, 'utf8')).toBe(oversized);
     expect(result.writtenFiles.some((file) => file.kind === 'config')).toBe(false);
   } finally {
@@ -37,6 +38,9 @@ test('oversized reload retains the accepted config and never acknowledges its by
     writeFileSync(harness.mockPaths.schemaPath, '{}');
     writeFileSync(harness.mockPaths.cfgPath, VALID_USER_CONFIG);
     const accepted = harness._import('startup');
+    const copy = harness.getRetainedUserConfig();
+    expect(copy?.config?.fontSize).toBe(17);
+    if (copy?.config) copy.config.fontSize = 42;
 
     const oversized = `${VALID_USER_CONFIG}${' '.repeat(USER_FILE_MAX_BYTES.config + 1)}`;
     writeFileSync(harness.mockPaths.cfgPath, oversized);
@@ -45,6 +49,7 @@ test('oversized reload retains the accepted config and never acknowledges its by
     expect(refused.report.configCause).toBe('too-large');
     expect(refused.report.fallbackBasis).toBe('last-known-good');
     expect(refused.config).toEqual(accepted.config);
+    expect(harness.getRetainedUserConfig()?.config).toEqual({fontSize: 17});
     expect(refused.writtenFiles).toEqual([]);
     expect(readFileSync(harness.mockPaths.cfgPath, 'utf8')).toBe(oversized);
   } finally {

@@ -63,8 +63,10 @@ Velocetty accepts up to 1 MiB of UTF-8 source bytes in `config.json5` and up to
 untouched. On reload, the last accepted settings and keybindings continue to
 run. On the first start-up, safe default settings apply when the config file is
 too large; an existing oversized keybindings file is never replaced by a seed.
-Reduce the source file below its limit and save it to apply the edit. The
-Settings tab also refuses an edit that would make the config exceed its limit.
+While the config is too large, Settings shows the last accepted user values or
+the start-up defaults and disables editing. Reduce the file to its limit or
+below and save it to resume editing. The Settings tab also refuses an edit that
+would make the config exceed its limit.
 
 ### Informational command-line arguments
 

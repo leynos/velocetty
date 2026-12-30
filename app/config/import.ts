@@ -252,5 +252,5 @@ export const createConfigImportModule = (dependencies: ConfigImportDependencies)
     return result;
   };
 
-  return {_import, getDefaultConfig: sources.getDefaultConfig};
+  return {_import, getDefaultConfig: sources.getDefaultConfig, getRetainedUserConfig: sources.getRetainedUserConfig};
 };
