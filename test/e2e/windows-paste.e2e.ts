@@ -115,13 +115,17 @@ async function observeWrites(app: ElectronApplication) {
   });
 }
 
-// Wait for clipboard capture before changing the payload, without waiting
-// for xterm processing, shell echo or a fixed interval between shortcuts.
-async function pasteInOrder(app: ElectronApplication, page: Page, text: string) {
+// The DOM event precedes the queued file-list and text reads. Only change
+// the clipboard once the exact payload has reached the recorded PTY.
+async function pasteInOrder(
+  app: ElectronApplication,
+  writes: Awaited<ReturnType<typeof observeWrites>>,
+  previous: readonly string[],
+  text: string
+) {
   await app.evaluate(({clipboard}, value) => clipboard.writeText(value), text);
-  const captured = page.waitForEvent('console', {predicate: (msg) => msg.text() === 'Paste event received'});
   await pressPaste(app);
-  await captured;
+  await expect.poll(() => writes.evaluate((read) => read())).toEqual([...previous, text]);
 }
 
 async function checkBracketedPaste(app: ElectronApplication, page: Page) {
@@ -211,15 +215,16 @@ async function checkPasteOnce() {
       await expect.poll(() => readFile(record, 'utf8')).toBe(marker.repeat(3));
       const firstDistinct = 'first-distinct-';
       const secondDistinct = 'second-distinct';
-      await pasteInOrder(app, page, firstDistinct);
-      await pasteInOrder(app, page, secondDistinct);
+      const markers = [marker, marker, marker];
+      await pasteInOrder(app, writes, markers, firstDistinct);
+      await pasteInOrder(app, writes, [...markers, firstDistinct], secondDistinct);
       const sequence = marker.repeat(3) + firstDistinct + secondDistinct;
       await expect.poll(() => readFile(record, 'utf8')).toBe(sequence);
       // A delayed platform callback must not append another copy.
       await page.waitForTimeout(200);
       expect(await readFile(record, 'utf8')).toBe(sequence);
       await checkBracketedPaste(app, page);
-      const payloads = [marker, marker, marker, firstDistinct, secondDistinct, '\x1B[200~first\rsecond\r\x1B[201~'];
+      const payloads = [...markers, firstDistinct, secondDistinct, '\x1B[200~first\rsecond\r\x1B[201~'];
       await expect.poll(() => writes.evaluate((read) => read())).toEqual(payloads);
       await checkSplitPaste(app, page, record);
       expect(await writes.evaluate((read) => read())).toEqual(payloads);

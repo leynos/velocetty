@@ -132,7 +132,10 @@ describe('Term clipboard paste routing', () => {
       // Text reads stay pending until released, so the test controls when each
       // paste observes its clipboard contents.
       const pendingTextReads: Array<(text: string) => void> = [];
+      const channels: string[] = [];
+      const oneRead = ['clipboard.readFilePaths', 'clipboard.readText'];
       transportMock.invoke.mockImplementation(async (channel: string) => {
+        channels.push(channel);
         if (channel === 'clipboard.readFilePaths') return [];
         return new Promise<string>((resolve) => {
           pendingTextReads.push(resolve);
@@ -146,12 +149,15 @@ describe('Term clipboard paste routing', () => {
       await flushClipboardReads();
 
       // The queue must hold the second paste back while the first is reading.
+      expect(channels).toEqual(oneRead);
+      expect(pasted).toEqual([]);
       expect(pendingTextReads).toHaveLength(1);
       pendingTextReads[0]?.('first');
       await flushClipboardReads();
       expect(pasted).toEqual(['first']);
 
       // The queued paste runs now and opens its own text read.
+      expect(channels).toEqual([...oneRead, ...oneRead]);
       expect(pendingTextReads).toHaveLength(2);
       pendingTextReads[1]?.('second');
       await flushClipboardReads();
