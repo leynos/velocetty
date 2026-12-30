@@ -19,7 +19,9 @@
 
 ## Sharper Linux text on Windows Subsystem for Linux
 
-See the [4.0.0 migration note](migration-settings-tab.md#window-appearance).
+For the change from XWayland and how to retain the old behaviour, see the
+[4.0.0 WSLg migration notes](migration-wslg.md). For changes to window
+controls, see [window appearance](migration-settings-tab.md#window-appearance).
 
 On Windows Subsystem for Linux with graphical support (WSLg), the desktop
 shortcut, packaged Linux application, `hyper` command and `bun run app` prefer
@@ -521,8 +523,8 @@ shortcut that uses `command` is meaningful on macOS and inert elsewhere.
 
 The terminal search box and notification badge use **UI font family**
 (`uiFontFamily`). Velocetty applies the setting at startup and whenever it
-reloads your configuration. If you leave the setting empty or the font is
-unavailable, the search box falls back to the default font.
+reloads the configuration. The search box uses the default font when the
+setting is empty or the selected font is unavailable.
 
 See the [4.0.0 migration note](migration-settings-tab.md#window-appearance).
 Tabs and split pane dividers retain the spacing of the earlier Hyper layout. On
