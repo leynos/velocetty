@@ -1419,13 +1419,19 @@ the registry through an in-memory RPC adapter.
 
 On Linux, `app/utils/linux-foreground.ts` reads the PTY leader's foreground
 group from field eight of its procfs stat record. A missing group or unreadable
-executable prevents insertion. Other Unix hosts use `pty.process`. All paths
-require a live PTY. ConPTY cannot establish which shell is active, so Windows
-uses a restricted set of ordinary paths in double quotes. Expansion syntax,
-double quotes and trailing or consecutive backslashes prevent insertion,
-including UNC paths.
+executable prevents insertion. All platforms require a live PTY.
 
-For a recognized shell, `literalResult` applies these rules.
+On macOS, `pty.process` reports the foreground group leader. An unknown leader
+or failed lookup prevents insertion. Even a recognized leader can have a child
+reading input in the same group. The adapter therefore selects
+`unverifiedForeground`, the same restricted target used on Windows because
+ConPTY cannot identify the reader. Both platforms accept ordinary paths in
+double quotes. Expansion syntax, double quotes and trailing or consecutive
+backslashes prevent insertion, including UNC paths. Broader support is tracked
+in [issue #511](https://github.com/leynos/velocetty/issues/511).
+
+Other Unix hosts use `pty.process` directly. When a specific shell is selected,
+`literalResult` applies these rules.
 
 - sh, bash, zsh, dash, ksh and ash receive `O'Brien` as `'O'\''Brien'`.
 - powershell and pwsh receive `O'Brien` as `'O''Brien'`. U+2018 through

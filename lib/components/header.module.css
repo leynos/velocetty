@@ -106,11 +106,12 @@
   color: var(--close-btn-danger-active);
 }
 
-/* Leave a draggable gutter beside the menu. Fixed controls sit outside the
- * tab strip even when the user places them on the left. */
+/* Expose the draggable title bar beside the menu on either side. Keep the
+ * compact gutter at 400px and below so both tabs and their buttons fit. */
 .headerHeader[data-shared-row] {
   --tab-strip-top: 0px;
-  --menu-gutter: calc(var(--menu-width) + 24px);
+  --drag-width: clamp(24px, 30vw - 96px, 320px);
+  --menu-gutter: calc(var(--menu-width) + var(--drag-width));
   padding-left: var(--menu-gutter);
   padding-right: var(--controls-width);
 }
@@ -122,4 +123,8 @@
 
 .headerHeader[data-shared-row] nav {
   -webkit-app-region: no-drag;
+}
+
+.headerHeader[data-shared-row]:not(:has(.headerWindowControls)) {
+  --controls-width: 0px;
 }

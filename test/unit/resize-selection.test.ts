@@ -3,12 +3,12 @@ import {expect, test} from 'bun:test';
 import {resizeWithSelection} from '../../lib/utils/resize-selection';
 
 function fixture() {
-  const range = {start: {x: 2, y: 27}, end: {x: 5, y: 27}};
+  const range = {start: {x: 2, y: 27}, end: {x: 7, y: 27}};
   const line = {
-    text: 'a 界e\u0301!',
+    text: 'a 界界e\u0301!',
     isWrapped: false,
     translateToString: (_trim: boolean, start?: number, end?: number) =>
-      start === 2 && end === 5 ? '界e\u0301' : line.text
+      start === 2 && end === 7 ? '界界e\u0301' : line.text
   };
   const next = {...line};
   const buffer = {
@@ -28,7 +28,7 @@ function fixture() {
       marker.disposed = true;
     }
   };
-  const selected = '界e\u0301';
+  const selected = '界界e\u0301';
   const calls: number[][] = [];
   const term = {
     rows: 18,
@@ -61,7 +61,8 @@ function fixture() {
 test('the same unwrapped cells retain their selection across row and column changes', () => {
   const {term, resize, calls, selected, marker} = fixture();
   resizeWithSelection(term, resize);
-  expect(calls).toEqual([[2, 27, 3]]);
+  expect(selected.length).toBe(4);
+  expect(calls).toEqual([[2, 27, 5]]);
   expect(term.selection).toBe(selected);
   expect(marker.disposed).toBe(true);
 });
@@ -69,7 +70,7 @@ test('the same unwrapped cells retain their selection across row and column chan
 type ChangeSet = Record<string, (f: ReturnType<typeof fixture>) => void>;
 const ambiguous = {
   'changed line': ({line}) => {
-    line.text = 'x 界e\u0301!';
+    line.text = 'x 界界e\u0301!';
   },
   'changed selected text': ({line}) => {
     line.translateToString = (trim) => (trim ? line.text : 'other');
@@ -350,3 +351,47 @@ test('do not restore a reflowed record when its surrounding text changed', () =>
   });
   expect(f.calls).toEqual([]);
 });
+
+for (const wrapped of [false, true]) {
+  test(`oversized scrollback skips synchronous selection tracking (wrapped=${wrapped})`, () => {
+    const {term, buffer, range, resize, line} = fixture();
+    buffer.length = 100_000;
+    if (!wrapped) range.end.y = buffer.length - 1;
+    let reads = 0;
+    buffer.getLine = () => {
+      reads++;
+      return {...line, isWrapped: wrapped};
+    };
+    term.getSelection = () => {
+      throw new Error('must not materialize unbounded text');
+    };
+    term.registerMarker = () => {
+      throw new Error('must not allocate unbounded markers');
+    };
+    resizeWithSelection(term, resize);
+    expect(term.cols).toBe(61);
+    expect(reads).toBeLessThanOrEqual(1025);
+  });
+}
+
+for (const length of [1024, 1025]) {
+  test(`a selection inside a ${length}-row wrap chain respects the inclusive tracking limit`, () => {
+    const {term, buffer, line, selected} = fixture();
+    buffer.length = length;
+    buffer.getLine = (row) => ({...line, isWrapped: row !== 0});
+    let disposed = 0;
+    term.registerMarker = (offset) => ({
+      line: buffer.baseY + buffer.cursorY + offset,
+      disposed: false,
+      dispose: () => {
+        disposed++;
+      }
+    });
+    resizeWithSelection(term, () => {
+      term.rows++;
+      term.selection = '';
+    });
+    expect(term.selection).toBe(length === 1024 ? selected : '');
+    expect(disposed).toBe(length === 1024 ? length : 0);
+  });
+}

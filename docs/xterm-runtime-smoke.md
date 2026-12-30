@@ -58,14 +58,18 @@ The packaged check waits for a known Bash prompt before sending input. Each
 poll reopens the output file because Bash can create it before `stty` writes
 the dimensions. An earlier implementation retained a zero-length Bun file
 across polls, hiding a later write until the 30-second deadline. If the grid
-changes during a measurement, the runner checks that the result matches one of
-the two observed grids and measures again using a new file within the same
+changes during a measurement, the PTY can report an intermediate size. The
+runner discards that sample and measures again using a new file within the same
 deadline. A steady grid must agree with the PTY on the first complete line.
 
 The deep lane reports only the last recognized stage on failure. The stages
 distinguish launch, renderer readiness, prompt, initial measurement, native
 resize, resized measurement, shell exit, and cleanup. The supervisor omits the
-child command, environment, and terminal output from the failure message.
+child command, environment, and terminal output from the failure message. One
+control delays the real `stty` while the redirect is empty. Another reports an
+incorrect size only after resize and checks that the supervisor identifies the
+resized measurement. These controls exercise the diagnostic path. The original
+hosted logs did not retain the failing stage.
 
 ## Check visible output during redraws
 

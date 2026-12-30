@@ -15,6 +15,7 @@ test('the foreground process group follows the final parenthesis even in a neste
         expect(leader).toBe(42);
         return stat('shell ) 99', 84);
       },
+      children: () => '',
       executable: (group) => `/proc/${group}/exe`
     });
   expect(lookupForeground(session, {platform: 'linux', foregroundExecutable})).toEqual({
@@ -47,7 +48,8 @@ test('a missing group or unreadable process record fails closed', () => {
       throw new Error('private details');
     }
   ]) {
-    const foregroundExecutable = (pid: number) => linuxForeground(pid, {readStat, executable: () => '/bin/bash'});
+    const foregroundExecutable = (pid: number) =>
+      linuxForeground(pid, {readStat, children: () => '', executable: () => '/bin/bash'});
     expect(lookupForeground(session, {platform: 'linux', foregroundExecutable})).toEqual({
       ok: false,
       reason: 'lookup-failed'
@@ -62,4 +64,26 @@ test('procfs names containing digits, spaces and parentheses do not change the s
     }),
     {numRuns: fastCheckRunCount()}
   );
+});
+
+test('decline a shared group but tolerate a background job in its own process group', () => {
+  const identify = (childGroup: number) =>
+    linuxForeground(42, {
+      readStat: (pid) => (pid === 42 ? stat('bash', 42) : `81 (pwsh) S 42 ${childGroup} 42 136 42 4194304`),
+      executable: () => '/bin/bash',
+      children: () => '81 '
+    });
+  expect(() => identify(42)).toThrow('Ambiguous foreground reader');
+  expect(identify(81)).toBe('/bin/bash');
+});
+
+test('refuse a foreground that changed during inspection', () => {
+  const groups = [42, 84];
+  expect(() =>
+    linuxForeground(42, {
+      readStat: () => stat('bash', groups.shift() ?? 0),
+      executable: () => '/bin/bash',
+      children: () => ''
+    })
+  ).toThrow('Foreground changed');
 });

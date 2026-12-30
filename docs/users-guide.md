@@ -407,7 +407,17 @@ Velocetty after changing the launch settings.
 Drop a file at a shell prompt to insert its path as one quoted argument.
 Velocetty does not press Enter. Check the command before submitting it.
 
-On Unix, Velocetty quotes the path for the foreground shell.
+Drop only at the start of a new argument, for example after typing `cat`
+followed by a space. A second drop needs its own separating space. Velocetty
+declines drops in a partial word. Quotes, cursor movement, history recall and
+other complex edits make the position uncertain. At a shell prompt, cancel the
+edit with Ctrl+C before trying again. Velocetty tracks simple input boundaries
+without retaining typed input. It cannot inspect the shell’s private line
+editor, so check the prompt before dropping.
+
+On Unix hosts other than macOS, Velocetty quotes the path for the foreground
+shell. On Linux it declines the drop if the group leader has a child in the
+same process group or the foreground changes during inspection.
 
 - In sh, bash, zsh, dash, ksh and ash, the path uses single quotes.
   Embedded apostrophes use the shell's escaped apostrophe syntax.
@@ -416,19 +426,24 @@ On Unix, Velocetty quotes the path for the foreground shell.
 - In cmd.exe, the path uses double quotes. Double quotes, exclamation marks
   and percent signs prevent insertion.
 
-On Windows, ConPTY cannot reliably identify a nested shell. All sessions use
-the same restricted quoting rules, regardless of the configured shell. Ordinary
-paths such as `C:\Work files\O'Brien.txt` use double quotes. A trailing
-backslash or two consecutive backslashes prevent insertion. This includes UNC
-paths such as `\\server\share\report.txt`. Expansion characters such as dollar
-signs, backticks, percent signs and exclamation marks also prevent insertion,
-even in PowerShell.
+On macOS, the foreground group leader must be a recognized shell. A nested
+shell may still be reading input. Windows also cannot reliably identify the
+reader. Both platforms use the same restricted quoting rules regardless of the
+configured shell. The fallback accepts only non-empty paths made from Unicode
+letters, combining marks, numbers, U+0020 spaces, underscores, full stops,
+colons, forward slashes, single backslashes, straight or typographic
+apostrophes, parentheses and hyphens. Ordinary paths such as
+`C:\Work files\O'Brien.txt` use double quotes. A trailing backslash or two
+consecutive backslashes prevent insertion. This includes UNC paths such as
+`\\server\share\report.txt`. Other punctuation, including commas and plus
+signs, prevents insertion. Expansion characters such as dollar signs,
+backticks, percent signs and exclamation marks also prevent insertion, even in
+PowerShell.
 
 If Velocetty refuses a drop, nothing appears and no notification opens. Control
 characters always prevent insertion. On Unix, an unavailable or unsupported
-foreground shell also prevents insertion. Type the path yourself using the
-syntax of the current prompt. See the
-[migration note](migration-dropped-paths.md).
+foreground shell also prevents insertion. Type the path using the syntax of the
+current prompt. See the [migration note](migration-dropped-paths.md).
 
 ## Dropping a web link into a session
 
@@ -449,9 +464,9 @@ or another shell expression. Do not drop a link there.
 Control characters and URLs that cannot be parsed prevent insertion. The
 browser may encode spaces and other characters as percent escapes. The cmd.exe
 formatter refuses percent signs, exclamation marks and double quotes. On
-Windows, the ConPTY rules also exclude dollar signs, backticks and query
-delimiters such as `?` and `&`. If nothing appears, type the link manually
-using the syntax of the current prompt. See the
+Windows and macOS, the restricted rules also exclude dollar signs, backticks
+and query delimiters such as `?` and `&`. If nothing appears, type the link
+manually using the syntax of the current prompt. See the
 [migration note](migration-dropped-paths.md#web-links).
 
 ## Opening SSH links

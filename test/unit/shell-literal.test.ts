@@ -1,11 +1,17 @@
 /** @file Verify the shell grammar used for dropped filenames. */
 import {expect, test} from 'bun:test';
 import {execFileSync} from 'node:child_process';
-import {literalResult, unverifiedConpty} from '../../app/utils/shell-quoting';
+import {literalResult, unverifiedForeground} from '../../app/utils/shell-quoting';
 import {insertDroppedPath} from '../../app/ui/session-input';
-import {linuxForeground} from '../../app/utils/linux-foreground';
 
-const ports = {platform: 'darwin', foregroundExecutable: linuxForeground, report: () => {}} as const;
+const verifiedPorts = (executable: () => string) => ({
+  platform: 'linux' as const,
+  foregroundExecutable: (pid: number) => {
+    if (pid !== 42) throw new Error('Unexpected PTY');
+    return executable();
+  },
+  report: () => {}
+});
 
 const filename = "Archive O'Brien ‘a’ ‚b‛ $name `end";
 test('selects the session shell independently of the host', () => {
@@ -36,13 +42,15 @@ test.skipIf(!Bun.which('pwsh'))(
 
 test('refuses controls, ambiguous cmd expansion and unknown foreground programs without a write', () => {
   const writes: string[] = [];
-  const session = {shell: 'bash', pty: {process: 'pwsh'}, write: (data: string) => writes.push(data)};
+  const session = {shell: 'bash', pty: {process: 'bash', pid: 42}, write: (data: string) => writes.push(data)};
+  let executable = 'pwsh';
+  const ports = verifiedPorts(() => executable);
   for (const value of ['a\rb', 'a\nb', 'a\x03b', 'a\x1Bb', 'a\u009Bb']) {
     expect(insertDroppedPath(session, value, ports)).toBe(false);
   }
-  session.pty.process = 'cmd.exe';
+  executable = 'cmd.exe';
   for (const value of ['%USERNAME%', '!name!', 'a"b']) expect(insertDroppedPath(session, value, ports)).toBe(false);
-  session.pty.process = 'editor';
+  executable = 'editor';
   expect(insertDroppedPath(session, filename, ports)).toBe(false);
   expect(writes).toEqual([]);
 });
@@ -51,8 +59,14 @@ test.skipIf(!Bun.which('pwsh'))(
   'submits the drop to nested PowerShell as one unchanged argument',
   () => {
     const command = ['function Read-Drop { ConvertTo-Json -Compress -InputObject $args }; Read-Drop '];
-    const session = {shell: '/bin/bash', pty: {process: 'pwsh'}, write: (data: string) => command.push(data)};
-    expect(insertDroppedPath(session, filename, ports)).toBe(true);
+    const session = {shell: '/bin/bash', pty: {process: 'bash', pid: 42}, write: (data: string) => command.push(data)};
+    expect(
+      insertDroppedPath(
+        session,
+        filename,
+        verifiedPorts(() => 'pwsh')
+      )
+    ).toBe(true);
     const output = execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-Command', command.join('')], {
       encoding: 'utf8',
       timeout: 15_000
@@ -73,12 +87,12 @@ test('the quoting query returns literal text or a bounded refusal', () => {
 });
 
 test('ConPTY refuses a final separator while preserving ordinary backslashes', () => {
-  expect(literalResult('C:\\Temp\\', unverifiedConpty)).toEqual({
+  expect(literalResult('C:\\Temp\\', unverifiedForeground)).toEqual({
     kind: 'refused',
     reason: 'unsupported-shell',
     shell: 'unknown'
   });
-  expect(literalResult(String.raw`C:\Temp\dir`, unverifiedConpty)).toEqual({
+  expect(literalResult(String.raw`C:\Temp\dir`, unverifiedForeground)).toEqual({
     kind: 'literal',
     text: String.raw`"C:\Temp\dir"`
   });
@@ -87,7 +101,7 @@ test('ConPTY refuses a final separator while preserving ordinary backslashes', (
 test.skipIf(!Bun.which('bash'))('a nested Bash receives a single Windows argument and no UNC prefix is lost', () => {
   const writes: string[] = [];
   const session = {shell: 'pwsh.exe', pty: {process: 'bash'}, write: (value: string) => writes.push(value)};
-  const windows = {...ports, platform: 'win32'} as const;
+  const windows = {...verifiedPorts(() => 'bash'), platform: 'win32'} as const;
   const path = String.raw`C:\Work files\O'Brien.txt`;
   expect(insertDroppedPath(session, String.raw`\\server\share\file.txt`, windows)).toBe(false);
   expect(insertDroppedPath(session, path, windows)).toBe(true);

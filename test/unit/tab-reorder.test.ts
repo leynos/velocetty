@@ -191,7 +191,12 @@ test('moving a sibling of a nested split keeps every remaining parent link valid
   add(store, 'target');
   const [source, target] = terminalUids(store.getState());
   store.dispatch(movePane({uid: 'b', source, target}));
-  const {termGroups: groups, activeSessions} = store.getState().termGroups;
+  const state = store.getState();
+  const {termGroups: groups, activeSessions} = state.termGroups;
+  expect(terminalUids(state)).toEqual([source, target]);
+  const destination = requiredGroup(groups, target).children.asMutable();
+  expect(destination.map((id) => requiredGroup(groups, id).sessionUid)).toEqual(['target', 'b']);
+  expect(activeSessions[target]).toBe('b');
   expect(groups[source]?.direction).toBe('HORIZONTAL');
   expect(activeSessions[source]).toBe('nested');
   expect(groups[source]?.children.length).toBe(2);

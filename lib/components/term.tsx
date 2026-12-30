@@ -438,12 +438,12 @@ export default class Term extends React.PureComponent<
     props.onResize(this.term.cols, this.term.rows);
 
     if (props.onCursorMove) {
-      this.disposableListeners.push(
-        this.term.onCursorMove(() => {
-          const frame = cursorFrame(this.term);
-          if (frame) this.props.onCursorMove?.(frame);
-        })
-      );
+      // Scrolling can move the visible cursor cell without moving the cursor in the buffer.
+      const publishCursor = () => {
+        const frame = cursorFrame(this.term);
+        if (frame) this.props.onCursorMove?.(frame);
+      };
+      this.disposableListeners.push(this.term.onCursorMove(publishCursor), this.term.onScroll(publishCursor));
     }
 
     this.disposableListeners.push(

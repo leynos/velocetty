@@ -20,15 +20,16 @@ const restoreFocus = (rail: HTMLElement | null, focusUid: string) => {
 
 export function useRailKeyboard(tabs: readonly ITab[], onMoveTab: MoveRootTab, railRef: RefObject<HTMLElement | null>) {
   const pendingFocusUid = useRef<string | null>(null);
-  const [announcement, setAnnouncement] = useState('');
+  const [announcement, setAnnouncement] = useState({text: '', revision: 0});
   const moveByKeyboard = (sourceUid: string, direction: 'up' | 'down') => {
     const target = targetForMove(tabs, sourceUid, direction);
     if (!target) return;
     pendingFocusUid.current = sourceUid;
     onMoveTab(sourceUid, target.targetUid, direction === 'up' ? 'before' : 'after');
-    setAnnouncement(
-      `Moved tab from position ${target.sourceIndex + 1} to position ${target.targetIndex + 1} of ${target.count}`
-    );
+    setAnnouncement(({revision}) => ({
+      text: `Moved tab from position ${target.sourceIndex + 1} to position ${target.targetIndex + 1} of ${target.count}`,
+      revision: revision + 1
+    }));
   };
   useEffect(() => {
     const focusUid = pendingFocusUid.current;
@@ -36,5 +37,5 @@ export function useRailKeyboard(tabs: readonly ITab[], onMoveTab: MoveRootTab, r
     restoreFocus(railRef.current, focusUid);
     pendingFocusUid.current = null;
   }, [tabs, railRef]);
-  return {announcement, moveByKeyboard};
+  return {announcement: announcement.text, announcementRevision: announcement.revision, moveByKeyboard};
 }
