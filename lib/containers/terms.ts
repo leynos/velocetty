@@ -88,9 +88,9 @@ const mapDispatchToProps = (dispatch: HyperDispatch) => {
       dispatch(closeSearch(uid));
     },
 
-    onContextMenu(uid: string, selection: string) {
+    onContextMenu(uid: string, selection: string, shiftKey = false) {
       dispatch(setActiveSession(uid));
-      dispatch(openContextMenu(uid, selection));
+      dispatch(openContextMenu(uid, selection, shiftKey));
     }
   };
 };

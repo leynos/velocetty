@@ -14,7 +14,7 @@ import {describe, expect, mock, spyOn, test} from 'bun:test';
 import {withTermTestHarness} from '../testUtils/term-harness';
 
 /** The slice of a React mouse event the quick-edit path reads. */
-type QuickEditMouseEvent = Pick<React.MouseEvent, 'button'>;
+type QuickEditMouseEvent = Pick<React.MouseEvent, 'button' | 'shiftKey'>;
 
 type QuickEditTerm = {
   props: {quickEdit: boolean; copyOnSelect: boolean};
@@ -30,18 +30,21 @@ type QuickEditTerm = {
 /**
  * Minimal right-click event for the quick-edit mouse-up path.
  *
- * Quick edit reads only `button`, so the double supplies that single field
+ * Quick edit needs only the button and Shift state from the mouse event
  * rather than a full React synthetic event with a live DOM target.
  */
-const rightClick = (): QuickEditMouseEvent => ({button: 2});
+const rightClick = (): QuickEditMouseEvent => ({button: 2, shiftKey: false});
 
 /** Builds a Term instance whose terminal reports `hasSelection`. */
 const buildQuickEditHarness = (termInstance: QuickEditTerm, hasSelection: boolean) => {
   termInstance.props = {quickEdit: true, copyOnSelect: false};
+  let selected = hasSelection;
   termInstance.term = {
-    hasSelection: () => hasSelection,
+    hasSelection: () => selected,
     getSelection: () => 'selected text',
-    clearSelection: mock(() => {}),
+    clearSelection: mock(() => {
+      selected = false;
+    }),
     paste: mock(() => {})
   };
   return termInstance;
@@ -53,6 +56,17 @@ const flushClipboardReads = async () => {
 };
 
 describe('Term quick-edit clipboard routing', () => {
+  for (const hasSelection of [false, true]) {
+    test(`Shift-right-click leaves the clipboard alone with selection = ${hasSelection}`, () =>
+      withTermTestHarness(({createTermInstance, transportMock}) => {
+        const term = buildQuickEditHarness(createTermInstance<QuickEditTerm>('menu'), hasSelection);
+        term.props.copyOnSelect = true;
+        term.onMouseUp({...rightClick(), shiftKey: true});
+        expect(transportMock.invoke).not.toHaveBeenCalled();
+        expect(term.term.hasSelection()).toBe(hasSelection);
+      }));
+  }
+
   test('copies the selection through the main process when one exists', () =>
     withTermTestHarness(({createTermInstance, transportMock}) => {
       const termInstance = buildQuickEditHarness(createTermInstance<QuickEditTerm>('uid-quick-edit'), true);

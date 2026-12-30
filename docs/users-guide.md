@@ -164,7 +164,8 @@ application state (window layout, caches, preferences), not configuration.
 Right-click inside the pane, choose **Send to**, then choose a numbered
 terminal tab in the same window. The list follows the current tab order and
 excludes Settings and the source tab. The submenu appears only when another
-terminal tab exists and right-click opens the context menu.
+terminal tab exists. With Quick Edit enabled, hold Shift while right-clicking
+to open the menu without copying or pasting.
 
 The pane keeps its shell and scrollback. It takes focus to the right of the
 destination’s active pane. If the source becomes empty, its tab closes.

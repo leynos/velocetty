@@ -74,7 +74,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
     const pane = Object.values(this.terms).find((entry) => entry.termWrapperRef?.contains(target));
     if (!pane) return;
     const selection = pane.term.getSelection() || globalThis.getSelection()?.toString() || '';
-    this.props.onContextMenu(pane.props.uid, selection);
+    this.props.onContextMenu(pane.props.uid, selection, event.shiftKey);
   };
 
   componentDidMount() {

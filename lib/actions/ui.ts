@@ -43,14 +43,14 @@ import {SETTINGS_TAB_UID} from '../settings/tab-contracts';
 import {selectTabStrip} from '../selectors/tab-strip';
 import {activateTab} from './tab-strip';
 
-export function openContextMenu(uid: string, selection: string) {
+export function openContextMenu(uid: string, selection: string, shiftKey = false) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
       type: UI_CONTEXTMENU_OPEN,
       uid,
       effect() {
         const state = getState();
-        const show = !state.ui.quickEdit;
+        const show = shiftKey || !state.ui.quickEdit;
         if (show) {
           transport.emit('open context menu', paneMenu(state, uid, selection));
         }
