@@ -44,3 +44,13 @@ test('typecheck project inherits strict compiler flags from the base', async () 
   expect(baseConfig).toHaveProperty('compilerOptions.noUncheckedIndexedAccess', true);
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noUncheckedIndexedAccess');
 });
+
+test('the compiler resolves all four strict flags for the typecheck project', () => {
+  const result = Bun.spawnSync(['bunx', 'tsgo', '--showConfig', '--project', 'tsconfig.typecheck.json']);
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  const config: unknown = JSON.parse(result.stdout.toString());
+  expect(config).toHaveProperty('noImplicitOverride', true);
+  expect(config).toHaveProperty('noPropertyAccessFromIndexSignature', true);
+  expect(config).toHaveProperty('exactOptionalPropertyTypes', true);
+  expect(config).toHaveProperty('noUncheckedIndexedAccess', true);
+});
