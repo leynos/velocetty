@@ -21,15 +21,14 @@
 
 ## Installing a Linux package
 
-If you have a trusted
+For a trusted
 [local build](developers-guide.md#build-linux-packages-with-nfpm), choose the
-package for your distribution and processor. In the directory containing the
-package, replace the example filename with the actual filename.
+package for the target distribution and processor. In the directory containing
+the package, replace the example filename with the actual filename.
 
 For x64, choose `Hyper-version-x64.deb` or `Hyper-version-x64.rpm`. For Arm64,
 choose `Hyper-version-arm64.deb` or `Hyper-version-arm64.rpm`. See the
-[4.0.0 migration guide](migration-linux-packages.md) if you already have a
-local CLI.
+[4.0.0 migration guide](migration-linux-packages.md) for an existing local CLI.
 
 On Debian or Ubuntu, run `sudo apt install ./Hyper-version-x64.deb`. On Fedora
 or Rocky Linux, run `sudo dnf install ./Hyper-version-x64.rpm`. The package
@@ -41,11 +40,11 @@ are unavailable. Start Hyper from the application menu or run `/usr/bin/hyper`.
 The package owns the `/usr/bin/hyper` link. When it points to the bundled
 script, the application leaves `/usr/local/bin` alone. The CLI installation
 notification then reports that the system package provides the command. If
-`hyper` starts an older copy, run `command -v hyper` to check which path your
+`hyper` starts an older copy, run `command -v hyper` to check which path the
 shell selects.
 
 To remove the package, run `sudo apt remove hyper` or `sudo dnf remove hyper`
-with the same package manager you used to install it.
+with the original package manager.
 
 ## Installing weekly builds
 
