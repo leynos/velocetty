@@ -28,7 +28,7 @@ describe('settings coercion properties', () => {
     );
   });
 
-  test('select, toggle, colour, and text values round-trip', () => {
+  test('select, toggle, colour, shell argument, and text values round-trip', () => {
     fc.assert(
       fc.property(otherCaseArb, ({control, value}) => {
         expect(coerceInput(control, formatValue(control, value))).toEqual({ok: true, value});
@@ -89,6 +89,7 @@ describe('settings coercion arbitrary coverage', () => {
       'select controls': nonNumericShare(({control}) => control.kind === 'select'),
       'toggle controls': nonNumericShare(({control}) => control.kind === 'toggle'),
       'colour controls': nonNumericShare(({control}) => control.kind === 'colour'),
+      'shell argument controls': nonNumericShare(({control}) => control.kind === 'shell-arguments'),
       'text controls': nonNumericShare(({control}) => control.kind === 'text'),
       'the empty select option': nonNumericShare(({value}) => value === '')
     };

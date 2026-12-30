@@ -7,10 +7,11 @@
  * config file on its own.
  */
 
+import {coerceShellArguments} from './shell-arguments';
 import type {ControlDescriptor} from './panel-model';
 
 /** A value the settings UI can hold for a core setting. */
-export type SettingValue = string | number | boolean;
+export type SettingValue = string | number | boolean | string[];
 
 /** Why a raw input was rejected. */
 export type CoercionFailureReason =
@@ -20,7 +21,8 @@ export type CoercionFailureReason =
   | 'below-minimum'
   | 'above-maximum'
   | 'not-an-option'
-  | 'not-a-colour';
+  | 'not-a-colour'
+  | 'invalid-shell-arguments';
 
 /** A rejection, carrying the bounds a message may want to name. */
 export type CoercionFailure = {
@@ -180,11 +182,16 @@ export const coerceInput = (control: ControlDescriptor, raw: string): CoercionRe
     case 'colour': {
       return coerceColour(text);
     }
+    case 'shell-arguments': {
+      return coerceShellArguments(raw);
+    }
     case 'text': {
       return coerceText(text);
     }
   }
 };
+
+const formatToggle = (value: SettingValue): string => String(value === true);
 
 /**
  * Formats a value for display in its control.
@@ -202,7 +209,7 @@ export const formatValue = (control: ControlDescriptor, value: SettingValue | un
     return '';
   }
   if (control.kind === 'toggle') {
-    return value === true ? 'true' : 'false';
+    return formatToggle(value);
   }
-  return String(value);
+  return control.kind === 'shell-arguments' ? JSON.stringify(value) : String(value);
 };

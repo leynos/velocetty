@@ -56,8 +56,14 @@ const schemaEnumOptions = (property: JsonObject): readonly string[] | undefined 
   return members;
 };
 
+const arrayKindFor = (property: JsonObject): string =>
+  isJsonObject(property.items) && property.items.type === 'string' ? 'string-array' : 'array';
+
 const controlKindFor = (property: JsonObject): string => {
   const type = property.type;
+  if (type === 'array') {
+    return arrayKindFor(property);
+  }
   if (type === undefined && property.enum !== undefined) {
     return schemaEnumOptions(property) === undefined ? 'mixed-enum' : 'enum';
   }
@@ -83,11 +89,7 @@ const catalogueByKey = new Map<string, CoreCatalogueEntry>(CORE_SETTINGS_CATALOG
 
 type SchemaKindMatcher = (control: ControlDescriptor, enumOptions: readonly string[] | undefined) => boolean;
 
-const TEXTUAL_CONTROL_KINDS: ReadonlySet<ControlDescriptor['kind']> = new Set<ControlDescriptor['kind']>([
-  'text',
-  'colour',
-  'select'
-]);
+const TEXTUAL_CONTROL_KINDS = new Set<ControlDescriptor['kind']>(['text', 'colour', 'select']);
 
 const hasSameOptions = (left: ReadonlySet<string>, right: ReadonlySet<string>): boolean =>
   left.size === right.size && [...left].every((option) => right.has(option));
@@ -102,15 +104,12 @@ const matchesEnumControl = (control: ControlDescriptor, enumOptions: readonly st
 // A stricter integer control is still a numeric control for a `number` schema:
 // the schema must keep accepting every file that loads today, while the tab may
 // refuse a value the terminal cannot use. The reverse is not allowed.
-const matchesNumberControl = (control: ControlDescriptor): boolean => isNumberControl(control);
-
-const matchesIntegerControl = (control: ControlDescriptor): boolean => isNumberControl(control) && control.isInteger;
-
 const SCHEMA_KIND_MATCHERS: ReadonlyMap<string, SchemaKindMatcher> = new Map<string, SchemaKindMatcher>([
   ['boolean', (control) => control.kind === 'toggle'],
+  ['string-array', (control) => control.kind === 'shell-arguments'],
   ['string', (control) => TEXTUAL_CONTROL_KINDS.has(control.kind)],
-  ['number', (control) => matchesNumberControl(control)],
-  ['integer', (control) => matchesIntegerControl(control)],
+  ['number', (control) => isNumberControl(control)],
+  ['integer', (control) => isNumberControl(control) && control.isInteger],
   ['enum', (control, enumOptions) => matchesEnumControl(control, enumOptions)]
 ]);
 

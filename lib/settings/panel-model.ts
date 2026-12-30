@@ -42,6 +42,7 @@ export type ControlDescriptor =
       readonly isInteger: boolean;
     }
   | {readonly kind: 'text'}
+  | {readonly kind: 'shell-arguments'}
   | {readonly kind: 'colour'};
 
 /** How a field's label is obtained. */

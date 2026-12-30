@@ -33,6 +33,7 @@ export const OTHER_CONTROLS: readonly ControlDescriptor[] = [
   {kind: 'select', options: ['', 'alt', 'ctrl']},
   {kind: 'toggle'},
   {kind: 'colour'},
+  {kind: 'shell-arguments'},
   {kind: 'text'}
 ];
 
@@ -59,6 +60,9 @@ const valueFor = (control: ControlDescriptor): fc.Arbitrary<SettingValue> => {
         'rgba(1, 2, 3, 0.4)',
         'rgba(1 2 3 / 40%)'
       );
+    }
+    case 'shell-arguments': {
+      return fc.array(fc.string().filter((arg) => !arg.includes('\0')));
     }
     case 'text': {
       return fc.string({minLength: 1}).filter((text) => text.trim().length > 0);
