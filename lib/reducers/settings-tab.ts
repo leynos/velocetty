@@ -37,7 +37,7 @@ const openTab = (state: SettingsTabState, keepThroughInitialSession: boolean): S
   ...state,
   isOpen: true,
   isActive: true,
-  keepThroughInitialSession
+  keepThroughInitialSession: state.keepThroughInitialSession || keepThroughInitialSession
 });
 
 const closeTab = (): SettingsTabState => initialState;
