@@ -191,6 +191,15 @@ test('trial persistence writes observations before host capture and keeps the di
   const fonts = [
     {familyName: 'DejaVu Sans Mono', postScriptName: 'DejaVuSansMono', isCustomFont: false, glyphCount: 12}
   ];
+  for (const renderer of ['canvas', 'dom'] as const) {
+    const requested = configuration(['evidence', 'default', 'webgl'], {});
+    const observed = {...trial, pane: {...trial.pane, renderer}};
+    await expect(persistTrial({app, config: requested, ports, trial: observed, fonts})).rejects.toThrow(
+      `Expected webgl, observed ${renderer}`
+    );
+    expect(events).toEqual([]);
+    expect(saved.size).toBe(0);
+  }
   const report = await persistTrial({app, config, ports, trial, fonts});
 
   expect(config.hostCapture).toBe(false);

@@ -181,6 +181,9 @@ async function persistReport(save: Ports['save'], report: ReturnType<typeof buil
 }
 
 export async function persistTrial({app, config, ports, trial, fonts}: PersistTrialInput) {
+  if (trial.pane.renderer !== config.renderer) {
+    throw new Error(`Expected ${config.renderer}, observed ${trial.pane.renderer}`);
+  }
   const {save, requestHostCapture, xtermVersion} = ports;
   await persistCapturedEvidence(save, trial, fonts);
   const control = await referenceControl(app, config, ports, trial);
@@ -208,9 +211,6 @@ export async function measure(app: ElectronApplication, home: string, config: Co
       capture: () => readTrial(app, page, protocol, ports.lookup)
     });
     const fonts = await mountMeasureAndRemoveFontSample(page);
-    if (trial.pane.renderer !== config.renderer) {
-      throw new Error(`Expected ${config.renderer}, observed ${trial.pane.renderer}`);
-    }
     const report = await persistTrial({app, config, ports, trial, fonts});
     if (process.env.HIDPI_SCALE_CYCLE === '1') {
       const cycle = await exerciseScale({app, page, save: ports.save, capture: () => captureFrame(app, page)});

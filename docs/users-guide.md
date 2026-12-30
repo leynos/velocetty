@@ -305,9 +305,10 @@ up to its right edge. A new selection takes precedence. This behaviour is
 automatic.
 
 A selection can disappear if text wraps differently, selected lines leave
-scrollback or an application uses the alternate screen. If the selection could
-refer to different cells, Velocetty leaves it cleared. Copying important text
-before resizing avoids losing it in those cases.
+scrollback or an application uses the alternate screen. Velocetty keeps a
+selection that survives the resize. If xterm clears it, Velocetty restores it
+only when the original cells and text still match. Copy important text before
+resizing to avoid losing it in those cases.
 
 ## Keyboard shortcuts
 
