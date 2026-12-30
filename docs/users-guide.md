@@ -299,14 +299,15 @@ instructions for plugin authors.
 ## Keeping a selection when the pane changes size
 
 Resizing a pane or changing the zoom can change the number of terminal rows.
-Velocetty keeps your selection when it can verify the same text and cells. If
-you make a new selection, it takes precedence. This happens automatically. No
-setting controls it.
+Velocetty keeps the selection when it can verify the same text and cells. A
+selection ending at the start of a soft-wrapped row includes the preceding row
+up to its right edge. A new selection takes precedence. This behaviour is
+automatic.
 
 A selection can disappear if text wraps differently, selected lines leave
 scrollback or an application uses the alternate screen. If the selection could
-refer to different cells, Velocetty leaves it cleared. Copy important text
-before resizing in those cases.
+refer to different cells, Velocetty leaves it cleared. Copying important text
+before resizing avoids losing it in those cases.
 
 ## Keyboard shortcuts
 

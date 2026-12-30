@@ -155,10 +155,9 @@ independently on this run. No global display settings changed.
 On 28 December 2026, revision `d3cfb844` repeated all three launch modes with
 both Canvas and WebGL requested, in development and packaged builds. Electron
 45.2.1 reported WebGL as `disabled_off` across the matrix. All twelve trials
-used Canvas. The default and X11 launches had confirmed X11 ownership at scale
-
-1. The Wayland requests attached buffers at a reported Electron display scale
-of 2. The observer missed the initial protocol and scale events and could not
+used Canvas. The default and X11 launches confirmed X11 ownership at scale 1.
+The Wayland requests attached buffers at a reported Electron display scale of
+2. The observer missed the initial protocol and scale events and could not
 establish X11 ownership for these windows, so their backend remains
 unconfirmed. The protocol versions above describe the earlier session.
 
