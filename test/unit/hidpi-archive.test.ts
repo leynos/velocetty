@@ -45,7 +45,9 @@ test('the repeat matrix covers all launches and uses the bounded host capture', 
   expect(historical).toHaveLength(10);
   expect(Object.keys(trials)).toHaveLength(23);
   expect(trials['host-x11']?.host).toMatchObject({width: 1536, height: 600});
-  expect(trials['repeat-packaged-host-wayland']?.host).toEqual(trials['host-wayland']?.host);
+  const waylandHost = trials['host-wayland']?.host;
+  expect(waylandHost).toMatchObject({width: 1568, height: 692});
+  expect(trials['repeat-packaged-host-wayland']?.host).toEqual(waylandHost);
   for (const build of ['dev', 'packaged']) {
     for (const backend of ['default', 'x11', 'wayland']) {
       for (const request of ['canvas', 'webgl']) {

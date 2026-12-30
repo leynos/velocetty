@@ -1480,6 +1480,14 @@ explicit Wayland on WSLg. Check that the terminal accepts keyboard input and
 clipboard paste, and verify the physical raster independently at native scale.
 A virtual X display alone cannot qualify WSLg.
 
+The opt-in `[velocetty-display]` record retains `backend` for existing
+consumers. It is Electron's Ozone switch value after startup.
+`requestedBackend` reads the launch arguments and is `auto` without a
+recognized switch. Electron may set its own switch after launch, so these
+fields can differ. Neither is an observed compositor backend. Use the
+[display probe](hidpi-baseline.md#collect-a-trial) to check X11 window
+ownership and Wayland buffer attachment before making a backend claim.
+
 ### Packaged WSLg result on 28 December 2026
 
 The [default launch report](evidence/hidpi-5.3/default-wayland/report.json)

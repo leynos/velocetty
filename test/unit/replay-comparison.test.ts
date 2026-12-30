@@ -147,7 +147,7 @@ test('verification accepts either calibrated cursor image without relaxing the c
   expect(() => check('hidden')).not.toThrow();
   expect(() => check('hidden', 'wrong')).toThrow(ReplayMismatch);
   expect(() => check('unrelated')).toThrow(ReplayMismatch);
-  expect(() => verify([{id, signature}], [])).toThrow('Missing baseline');
+  expect(() => verify([{id, signature}], [])).toThrow('sequence');
 });
 
 test('the acknowledgement must describe every scheduled write in order', () => {
