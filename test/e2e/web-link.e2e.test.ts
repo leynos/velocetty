@@ -1,4 +1,4 @@
-/** @file Check popup denial and activated OSC 8 links in an isolated packaged application. */
+/** @file Check popup denial and activated terminal links in an isolated packaged application. */
 import {hoverTerminalLink, waitForLinkLayout} from './hover-terminal-link';
 import {expect, test} from 'bun:test';
 import {_electron, type ElectronApplication, type Page} from 'playwright';
@@ -91,6 +91,7 @@ async function checkActivation(
 
 for (const [key, plain] of [
   [useCommand ? 'Meta' : 'Control', false],
+  [useCommand ? 'Meta' : 'Control', true],
   ['Shift', true],
   ['Shift', false]
 ] as const) {
