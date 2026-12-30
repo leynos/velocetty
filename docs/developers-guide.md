@@ -336,14 +336,15 @@ When touching keybinding storage:
   copied there once; after that, `keybindings.json5` is the source of truth. A
   reload never copies, so a file deleted during a session stays deleted until
   the next start. The seed uses atomic create-if-absent. If another process
-  creates the file after the first read, start-up applies that file without
-  replacing it. Start-up also rereads after a failed create: a file that won
-  during preparation is applied, while a still-missing file leaves the seed in
-  memory for this session. After publication through a symlink, the store
-  checks that the configured path still points to the created file. Temporary
-  siblings carry their publisher PID, so startup cleanup leaves files owned by
-  a running local publisher alone. The probe sees only the local PID namespace.
-  Keep all writers in that namespace. Shared-directory cleanup across hosts or
+  creates the file after the first read, start-up rereads it without replacing
+  it. Start-up also rereads after a failed create. Valid content takes effect.
+  Invalid or unreadable content triggers a diagnostic and leaves the active
+  keybindings in place. If the file is still missing, the seed stays in memory
+  for this session. After publication through a symlink, the store checks that
+  the configured path still points to the created file. Temporary siblings
+  carry their publisher PID, so startup cleanup leaves files owned by a running
+  local publisher alone. The probe sees only the local PID namespace. Keep all
+  writers in that namespace. Shared-directory cleanup across hosts or
   namespaces is tracked in
   [#475](https://github.com/leynos/velocetty/issues/475).
 - Keep `keybindings.json5` JSON5-compatible, including comments and trailing
