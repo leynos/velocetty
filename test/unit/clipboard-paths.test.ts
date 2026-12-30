@@ -133,6 +133,26 @@ test('URL-only URI lists preserve their plain-text representation', async () => 
   expect(await readClipboardSnapshot(createClipboard([item]))).toEqual({kind: 'no-file-list', text: url});
 });
 
+test('an empty Electron file-list projection refuses text fallback', async () => {
+  const item: ClipboardItemPort = {
+    types: [CLIPBOARD_URI_LIST_MIME, 'text/plain'],
+    getType: async (type) => (type === 'text/plain' ? 'https://example.org/docs' : '')
+  };
+  expect(await readClipboardSnapshot(createClipboard([item]))).toEqual({kind: 'invalid-list'});
+});
+
+test('a non-empty Electron file-list projection pastes the exposed files', async () => {
+  const projectedFile = tempUri('visible.txt').href;
+  const item: ClipboardItemPort = {
+    types: [CLIPBOARD_URI_LIST_MIME, 'text/plain'],
+    getType: async (type) => (type === 'text/plain' ? 'native list may contain other entries' : projectedFile)
+  };
+  expect(await readClipboardSnapshot(createClipboard([item]))).toEqual({
+    kind: 'paths',
+    paths: [tempPath('visible.txt')]
+  });
+});
+
 test('mixed file and browser URI lists refuse the entire snapshot', async () => {
   const item = createItem([CLIPBOARD_URI_LIST_MIME, 'text/plain'], `${tempUri('safe').href}\nhttps://example.org/`);
   expect(await readClipboardSnapshot(createClipboard([item]))).toEqual({kind: 'invalid-list'});

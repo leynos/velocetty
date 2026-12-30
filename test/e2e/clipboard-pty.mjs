@@ -60,7 +60,8 @@ async function pasteIntoShell() {
       () => output.includes(files.map((file) => `<${file}>`).join('')),
       'Bash received different arguments'
     );
-    pty.write('pwsh -NoProfile -NoLogo -NonInteractive -Command - < <(cat)\r');
+    // Keep the stdin helper outside the foreground group so the reader is unambiguous.
+    pty.write('pwsh -NoProfile -NoLogo -NonInteractive -Command - < <(setsid cat)\r');
     await waitUntil(() => pty.process.endsWith('pwsh'), 'PowerShell did not start');
     pty.write('function Read-Paste { ConvertTo-Json -Compress -InputObject $args }; Read-Paste ');
     await paste();

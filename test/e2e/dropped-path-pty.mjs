@@ -43,20 +43,45 @@ async function waitUntil(predicate, message) {
 }
 
 try {
-  // Redirect stdin so PowerShell accepts a line without an interactive cursor query.
-  pty.write('stty -echo; pwsh -NoProfile -NoLogo -NonInteractive -Command - < <(cat)\r');
+  // Supply redirected stdin without putting the forwarding helper in the
+  // shell's foreground group. PowerShell otherwise queries the cursor.
+  pty.write('stty -echo; pwsh -NoProfile -NoLogo -NonInteractive -Command - < <(setsid cat)\r');
   await waitUntil(() => pty.process.endsWith('pwsh'), 'PowerShell did not own the foreground PTY');
 
   pty.write('function Read-Drop { ConvertTo-Json -Compress -InputObject $args }; Read-Drop ');
   receive(refused);
   receive(pathDrop);
-  assert.deepEqual(reports, ['control-character']);
-  pty.write('\r');
-  await waitUntil(() => output.includes(JSON.stringify([filename])), 'PowerShell did not receive one literal argument');
-  pty.write('Read-Drop ');
   receive(webDrop);
-  pty.write('\r');
+  assert.deepEqual(reports, ['control-character', 'uncertain-boundary']);
+  receive({uid: 'target', data: '\r'});
+  await waitUntil(() => output.includes(JSON.stringify([filename])), 'PowerShell did not receive one literal argument');
+  receive({uid: 'target', data: 'Read-Drop '});
+  receive(webDrop);
+  receive({uid: 'target', data: '\r'});
   await waitUntil(() => output.includes(JSON.stringify([link])), 'PowerShell did not receive one literal web URL');
 } finally {
   pty.kill();
+}
+
+// Keep Bash alive after PowerShell exits so it remains the group leader.
+const reader = spawn(
+  '/bin/bash',
+  [
+    '--noprofile',
+    '--norc',
+    '-c',
+    "pwsh -NoProfile -NoLogo -NonInteractive -Command 'Write-Output READY; [Console]::ReadLine()'; :"
+  ],
+  {cols: 160, rows: 25, env: {...process.env, TERM: 'dumb'}}
+);
+let banner = '';
+reader.onData((data) => {
+  banner = (banner + data).slice(-256);
+});
+try {
+  await waitUntil(() => banner.includes('READY'), 'Shared-group PowerShell did not start');
+  assert.throws(() => linuxForeground(reader.pid), /Ambiguous foreground reader/u);
+} finally {
+  reader.write('\r');
+  reader.kill();
 }

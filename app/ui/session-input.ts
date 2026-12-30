@@ -3,6 +3,8 @@ import type {MainEvents} from '@shared/types/common';
 import {lookupForeground, type DropSession, type ForegroundPorts} from '../utils/foreground-shell';
 import {literalResult, type Report} from '../utils/shell-quoting';
 
+import {createArgumentBoundaries} from './argument-boundary';
+
 type InputPorts = ForegroundPorts & {report: Report};
 
 /** Example: insertDroppedPath(session, "two words", ports) inserts one argument without a newline. */
@@ -29,15 +31,22 @@ export type SessionInputPorts = InputPorts & {
 
 /** Example: rpc.on('data', createSessionInputHandler(ports)) records latency only for writes. */
 export function createSessionInputHandler({sessions, now, record, ...ports}: SessionInputPorts) {
+  const boundaries = createArgumentBoundaries();
   return ({uid, data, escaped, inputSentAtMs}: MainEvents['data']) => {
     if (!uid) return;
     const session = sessions.get(uid);
     if (!session) return;
     const writeTimestampMs = now();
     if (escaped) {
+      if (!boundaries.canInsert(session)) {
+        ports.report('uncertain-boundary', 'unknown');
+        return;
+      }
       if (!insertDroppedPath(session, data, ports)) return;
+      boundaries.inserted(session);
     } else {
       session.write(data);
+      boundaries.typed(session, data);
     }
     if (inputSentAtMs !== undefined) record(uid, writeTimestampMs - inputSentAtMs);
   };

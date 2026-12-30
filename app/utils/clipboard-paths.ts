@@ -139,6 +139,8 @@ function listedUris(text: string): ListedUri[] {
 /** Example: a malformed second URI refuses the first file as well. */
 async function readCompleteList(item: ClipboardItemPort): Promise<CompleteList> {
   const text = await readPayloadText(await item.getType(CLIPBOARD_URI_LIST_MIME));
+  // Electron may have projected a native Linux URI list to file paths already.
+  // An empty projection is ambiguous, so it must never fall back to plain text.
   if (!text) return {kind: 'invalid'};
   const uris = listedUris(text);
   if (uris.length === 0 || uris.some((uri) => uri.kind === 'invalid')) return {kind: 'invalid'};

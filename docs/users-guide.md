@@ -280,7 +280,17 @@ quoting, and line endings elsewhere in the file are preserved.
 Drop a file at a shell prompt to insert its path as one quoted argument.
 Velocetty does not press Enter. Check the command before submitting it.
 
-On Unix, Velocetty quotes the path for the foreground shell.
+Drop only at the start of a new argument, for example after typing `cat`
+followed by a space. A second drop needs its own separating space. Velocetty
+declines drops in a partial word. Quotes, cursor movement, history recall and
+other complex edits make the position uncertain. At a shell prompt, cancel the
+edit with Ctrl+C before trying again. Velocetty tracks simple input boundaries
+without retaining typed input. It cannot inspect the shell’s private line
+editor, so check the prompt before dropping.
+
+On Unix, Velocetty quotes the path for the foreground shell. On Linux it
+declines the drop if the group leader has a child in the same process group or
+the foreground changes during inspection.
 
 - In sh, bash, zsh, dash, ksh and ash, the path uses single quotes.
   Embedded apostrophes use the shell's escaped apostrophe syntax.
@@ -337,8 +347,14 @@ On macOS and Windows, paste a copied file list at a shell prompt. Quick edit
 also checks for files when you right-click without a selection. On Linux,
 ordinary paste still uses the text supplied by the desktop.
 
-A browser link copied as a URL-only URI list pastes its plain-text link. A list
-mixing file and non-file URIs is refused, even when plain text is available.
+A browser link copied as a URL-only URI list pastes its plain-text link when
+that list is exposed intact. A list mixing file and non-file URIs is refused,
+even when plain text is available. On Linux, Electron may expose only the file
+paths from a native list. Quick edit pastes those exposed paths, even if other
+native entries were omitted. If Electron exposes an empty file list, Quick edit
+refuses the paste without falling back to plain text. Ordinary Linux paste
+still follows the desktop text path. Full native-list validation is tracked in
+[issue #510](https://github.com/leynos/velocetty/issues/510).
 
 Velocetty quotes each copied path for the receiving session using the
 [drop rules](#dropping-a-file-into-a-session). POSIX shells use single quotes

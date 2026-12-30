@@ -1263,8 +1263,15 @@ two reads of the selected content. Both readings must agree on the ordered
 paths or plain text. The reader refuses a detected change or a failed read. It
 never retries a failed file read as plain text.
 
-A URI list containing only valid non-file URLs uses its `text/plain` value. A
-mixed file and non-file list, or a malformed list, is refused as a whole.
+A URI list containing only valid non-file URLs uses its `text/plain` value when
+Electron exposes that list intact. A mixed file and non-file list, or a
+malformed list, is refused as a whole. On Linux, Electron projects native URI
+lists to file paths before exposing them to this reader. We accept a non-empty
+projected list and refuse an empty one, without falling back to plain text.
+This preserves file-manager Quick Edit paste but cannot detect entries Electron
+omitted, so partial native lists remain possible. Ordinary Linux paste uses the
+browser text path. Native-list fidelity is tracked in
+[issue #510](https://github.com/leynos/velocetty/issues/510).
 
 These checks cannot prove that the clipboard stayed unchanged. For example, a
 change and reversal between observations can go undetected. The public
