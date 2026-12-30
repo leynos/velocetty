@@ -94,9 +94,9 @@ test('splitter fit checks detect wrong pane dimensions even with a matching PTY'
 });
 
 test('alternate rows still require valid wide-cell continuations', () => {
-  const lines = ['ALTabcdefghi', 'jk界Z', 'A複合e\u0301-12345', '6789'].map((text, index) => ({
+  const lines = ['ALTabcdefghi', 'jk界Z', 'A複合e\u0301-12345', '6789', '', ''].map((text, index) => ({
     text,
-    wrapped: index % 2 === 1,
+    wrapped: index === 1 || index === 3,
     cells: index === 1 ? [cell('界', 2), cell('', 0)] : []
   }));
   const alternate: Frame = {...frame, lines, buffer: 'alternate', cursor: [4, 3], scrollback: 0, selection: ''};
@@ -129,9 +129,9 @@ const alternateFrame: Frame = {
   cursor: [4, 3],
   scrollback: 0,
   selection: '',
-  lines: ['ALTabcdefghi', 'jk界Z', 'A複合e\u0301-12345', '6789'].map((text, i) => ({
+  lines: ['ALTabcdefghi', 'jk界Z', 'A複合e\u0301-12345', '6789', '', ''].map((text, i) => ({
     text,
-    wrapped: i % 2 === 1,
+    wrapped: i === 1 || i === 3,
     cells: []
   }))
 };
@@ -148,7 +148,10 @@ for (const [id, source, columns, cursor, scrollback, selection] of [
     // Keep the PTY consistent so only the named checkpoint can reject a wrong grid.
     const changes: readonly [Partial<Frame>, string][] = [
       [{columns: columns + 1, lastPtySize: `6 ${columns + 1}`}, 'geometry'],
-      [{rows: 7, lastPtySize: `7 ${columns}`}, 'geometry'],
+      [
+        {rows: 7, lines: [...source.lines, {text: '', wrapped: false, cells: []}], lastPtySize: `7 ${columns}`},
+        'geometry'
+      ],
       [{cursor: [cursor[0] + 1, cursor[1]]}, 'cursor'],
       [{cursor: [cursor[0], cursor[1] + 1]}, 'cursor'],
       [{scrollback: scrollback + 1}, 'scrollback'],
@@ -159,6 +162,18 @@ for (const [id, source, columns, cursor, scrollback, selection] of [
     }
   });
 }
+
+test('alternate rows retain their positions even when the cursor and paragraphs are unchanged', () => {
+  const blank = {text: '', wrapped: false, cells: []};
+  const shifted = [blank, ...alternateFrame.lines.slice(0, -1)];
+  const truncated = alternateFrame.lines.slice(0, -1);
+  const extra = [...alternateFrame.lines, blank];
+  for (const lines of [shifted, truncated, extra]) {
+    expect(compareReflow('alternate-original', {...alternateFrame, lines}, 1)).toEqual([
+      'alternate-screen no-reflow policy'
+    ]);
+  }
+});
 
 test('alternate physical rows must not reflow even when logical paragraphs are unchanged', () => {
   const lines = alternateFrame.lines.map((line, i) => ({...line, text: ['ALTabcdefgh', 'ijk界Z'][i] ?? line.text}));

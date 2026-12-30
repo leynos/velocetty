@@ -15,15 +15,16 @@ function wideCellDifferences(lines: readonly Line[]): string[] {
   return differences;
 }
 
-function alternateRowDifferences(lines: readonly Line[]): string[] {
-  const physical = lines.flatMap((line) => (line.text ? [line.text] : []));
-  return JSON.stringify(physical) === JSON.stringify(['ALTabcdefghi', 'jk界Z', 'A複合e\u0301-12345', '6789'])
-    ? []
-    : ['alternate-screen no-reflow policy'];
+function alternateRowDifferences(lines: readonly Line[], rows: number): string[] {
+  const expected = ['ALTabcdefghi', 'jk界Z', 'A複合e\u0301-12345', '6789'];
+  // Split panes have extra rows below the fixture. Keep those rows blank
+  // without losing the absolute position of the four occupied rows.
+  const matches = lines.every((line, index) => line.text === (expected[index] ?? ''));
+  return lines.length === rows && matches ? [] : ['alternate-screen no-reflow policy'];
 }
 
 /** Example: cellDifferences('primary-original', rows) checks wide-cell continuations. */
-export function cellDifferences(id: Checkpoint, lines: readonly Line[]): string[] {
+export function cellDifferences(id: Checkpoint, lines: readonly Line[], rows = lines.length): string[] {
   const wide = wideCellDifferences(lines);
-  return id.startsWith('alternate') ? [...wide, ...alternateRowDifferences(lines)] : wide;
+  return id.startsWith('alternate') ? [...wide, ...alternateRowDifferences(lines, rows)] : wide;
 }

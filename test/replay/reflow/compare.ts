@@ -25,6 +25,6 @@ export function compareReflow(id: Checkpoint, frame: Frame, expectedWrites: numb
     ...contentDifferences(id, frame, expectedWrites),
     ...selectionDifferences(id, frame.selection),
     ...placementDifferences(id, frame, fit),
-    ...cellDifferences(id, frame.lines)
+    ...cellDifferences(id, frame.lines, frame.rows)
   ];
 }
