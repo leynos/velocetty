@@ -1,3 +1,20 @@
+/**
+ * @file Classify filesystem entries for open actions and read local file data.
+ * Map platform-specific stat details to the pure openPath input at this boundary.
+ */
+import fs from 'node:fs';
+import type {Stats} from 'node:fs';
+
+import type {FileKind} from '../actions/open-path';
+
+/** Example: a Windows regular file maps to regular-file even when isExecutable says true. */
+export function openFileKind(stats: Stats, platform: NodeJS.Platform = process.platform): 'directory' | FileKind {
+  if (stats.isDirectory()) return 'directory';
+  // ConPTY cannot verify the target shell, so no Windows file can be submitted safely.
+  if (platform === 'win32') return 'regular-file';
+  return stats.isFile() && isExecutable(stats) ? 'executable-file' : 'regular-file';
+}
+
 /*
  * Based on https://github.com/kevva/executable
  * Since this module doesn't expose the function to check stat mode only,
@@ -9,9 +26,6 @@
  * Issue: https://github.com/kevva/executable/issues/9
  * PR: https://github.com/kevva/executable/pull/10
  */
-
-import fs from 'node:fs';
-import type {Stats} from 'node:fs';
 
 export function isExecutable(fileStat: Stats): boolean {
   if (process.platform === 'win32') {

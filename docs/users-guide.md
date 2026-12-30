@@ -275,6 +275,29 @@ quoting, and line endings elsewhere in the file are preserved.
   defaults but disables editing and explains that there is no file to write.
   Open the file or restart Velocetty to create one.
 
+## Opening directories and files
+
+Opening a directory starts a session with that working directory. Velocetty
+sends no command to the shell. Opening an ordinary file requests insertion of
+its quoted path after the new session first produces output. The
+[quoting rules for dropped files](#dropping-a-file-into-a-session) apply.
+
+First output is only a readiness signal; it does not prove the shell has
+reached a prompt. A startup script reading terminal input can consume an
+automatically submitted executable before the interactive prompt appears.
+
+On Unix, Velocetty submits an executable only if it can identify a supported
+foreground shell and quote the path successfully. An unsupported shell receives
+nothing. Windows treats regular files as paths to insert, not commands to
+submit. ConPTY cannot verify the foreground shell, so it uses the restricted
+quoting rules above and refuses paths those rules cannot represent safely.
+
+File names containing control characters or line separators are refused.
+Velocetty displays a notification and starts no session for that file. If a
+session ends before producing output, a notification explains the cancellation.
+Neither case sends terminal input. See the
+[migration note](migration-dropped-paths.md#opening-directories-and-files).
+
 ## Dropping a file into a session
 
 Drop a file at a shell prompt to insert its path as one quoted argument.

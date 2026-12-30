@@ -1,5 +1,5 @@
 /** @file Session action creators for state transitions and IPC effects. */
-import {asProfileId, asRendererUid, asSessionId, type Session} from '@shared/types/common';
+import {asProfileId, asRendererUid, asSessionId, type Session, type SessionId} from '@shared/types/common';
 import {clearInputSendTimestamps, dequeueInputSendTimestamp} from '@shared/constants/runtime-telemetry';
 import {
   SESSION_ADD,
@@ -42,15 +42,18 @@ export function addSession({uid, shell, pid, cols = null, rows = null, splitDire
   };
 }
 
+type SessionLaunch = Readonly<{cwd?: string | undefined; requestId?: string}>;
+
 /** Request a new session and forward decorated profile context to RPC. */
-export function requestSession(profile?: string) {
+export function requestSession(profile?: string, launch: SessionLaunch = {}) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
       type: SESSION_REQUEST,
       effect: () => {
         const {ui} = getState();
-        const {cwd} = ui;
-        transport.emit('new', {cwd, profile: profile ? asProfileId(profile) : undefined});
+        const cwd = launch.cwd ?? ui.cwd;
+        const options = {cwd, profile: profile ? asProfileId(profile) : undefined};
+        transport.emit('new', launch.requestId ? {...options, requestId: launch.requestId} : options);
       }
     });
   };
@@ -122,10 +125,10 @@ export function clearActiveSession(): HyperActions {
 }
 
 /** Set the xterm title for the given session identifier. */
-export function setSessionXtermTitle(uid: string, title: string): HyperActions {
+export function setSessionXtermTitle({uid, title}: {uid: SessionId; title: string}): HyperActions {
   return {
     type: SESSION_SET_XTERM_TITLE,
-    uid: asSessionId(uid),
+    uid,
     title
   };
 }

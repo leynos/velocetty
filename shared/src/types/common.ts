@@ -40,6 +40,7 @@ export const asRendererUid = (uid: string): RendererUid => uid as RendererUid;
 
 /** Session state synchronized between backend and renderer layers. */
 export type Session = {
+  requestId?: string;
   uid: SessionId;
   rows?: number | null;
   cols?: number | null;
@@ -52,6 +53,7 @@ export type Session = {
 
 /** Optional arguments accepted when creating or splitting sessions. */
 export type sessionExtraOptions = {
+  requestId?: string;
   cwd?: string;
   splitDirection?: 'HORIZONTAL' | 'VERTICAL';
   activeUid?: SessionId | null;
@@ -96,7 +98,7 @@ export type RendererRuntimeMetrics = {
 export type MainEvents = {
   close: never;
   command: CommandId;
-  data: {uid: SessionId | null; data: string; escaped?: boolean; inputSentAtMs?: number};
+  data: {uid: SessionId | null; data: string; escaped?: boolean | 'executable'; inputSentAtMs?: number};
   exit: {uid: SessionId};
   'info renderer': {
     uid: SessionId;

@@ -6,10 +6,10 @@
  * movement includes the settings tab while the terminal keeps its session.
  */
 import {stat} from 'node:fs';
-import type {Stats} from 'node:fs';
+import {openPath} from './open-path';
+import {fileInput, queueFile} from './session-file-transport';
 
 import type parseUrl from 'parse-url';
-import {php_escapeshellcmd as escapeShellCmd} from 'php-escape-shell';
 
 import {
   UI_FONT_SIZE_SET,
@@ -31,7 +31,7 @@ import {
   UI_CONTEXTMENU_OPEN
 } from '@shared/constants/ui';
 import type {HyperState, HyperDispatch, HyperActions, ITermGroups} from '../../typings/hyper';
-import {isExecutable} from '../utils/file';
+import {openFileKind} from '../utils/file';
 import notify from '../utils/notify';
 import findBySession, {getTermGroup} from '../utils/term-groups';
 import {transport} from '../transport';
@@ -58,40 +58,23 @@ export function openContextMenu(uid: string, selection: string) {
   };
 }
 
-export function increaseFontSize() {
+function changeFontSize(type: typeof UI_FONT_SIZE_INCR | typeof UI_FONT_SIZE_DECR) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
-      type: UI_FONT_SIZE_INCR,
+      type,
       effect() {
-        const state = getState();
-        const old = state.ui.fontSizeOverride || state.ui.fontSize;
-        const value = old + 1;
-        dispatch({
-          type: UI_FONT_SIZE_SET,
-          value
-        });
+        const {ui} = getState();
+        const old = ui.fontSizeOverride || ui.fontSize;
+        // xterm does not render reliably below 5 px. Preserve smaller configured sizes.
+        const smaller = old > 5 ? old - 1 : old;
+        dispatch({type: UI_FONT_SIZE_SET, value: type === UI_FONT_SIZE_INCR ? old + 1 : smaller});
       }
     });
   };
 }
 
-export function decreaseFontSize() {
-  return (dispatch: HyperDispatch, getState: () => HyperState) => {
-    dispatch({
-      type: UI_FONT_SIZE_DECR,
-      effect() {
-        const state = getState();
-        const old = state.ui.fontSizeOverride || state.ui.fontSize;
-        // when the font-size is really small, below 5px, xterm starts showing up issues.
-        const value = old > 5 ? old - 1 : old;
-        dispatch({
-          type: UI_FONT_SIZE_SET,
-          value
-        });
-      }
-    });
-  };
-}
+export const increaseFontSize = () => changeFontSize(UI_FONT_SIZE_INCR);
+export const decreaseFontSize = () => changeFontSize(UI_FONT_SIZE_DECR);
 
 export function resetFontSize(): HyperActions {
   return {
@@ -137,7 +120,11 @@ const findChildSessions = (termGroups: ITermGroups, uid: string): string[] => {
 
 // Get the index of the next or previous group,
 // depending on the movement direction:
-const getNeighbourIndex = (groups: string[], uid: string, type: string) => {
+const getNeighbourIndex = (
+  groups: string[],
+  uid: string,
+  type: typeof UI_MOVE_NEXT_PANE | typeof UI_MOVE_PREV_PANE
+) => {
   if (type === UI_MOVE_NEXT_PANE) {
     return (groups.indexOf(uid) + 1) % groups.length;
   }
@@ -179,45 +166,24 @@ const getTabUids = (state: HyperState) => selectTabStrip(state).map(({uid}) => u
 const getSurfaceUid = (state: HyperState): string | null =>
   state.settingsTab.isActive ? SETTINGS_TAB_UID : (state.termGroups.activeRootGroup ?? null);
 
-export function moveLeft() {
+function moveToAdjacentTab(type: typeof UI_MOVE_LEFT | typeof UI_MOVE_RIGHT) {
   return (dispatch: HyperDispatch, getState: () => HyperState) => {
     dispatch({
-      type: UI_MOVE_LEFT,
+      type,
       effect() {
         const state = getState();
         const uid = getSurfaceUid(state);
-        const tabUids = getTabUids(state);
-        const index = tabUids.indexOf(uid ?? '');
-        const next = tabUids[index - 1] || tabUids.at(-1);
-        if (!next || next === uid) {
-          console.log('ignoring left move action');
-        } else {
-          dispatch(activateTab(next));
-        }
+        const tabs = getTabUids(state);
+        const index = tabs.indexOf(uid ?? '');
+        const next = type === UI_MOVE_LEFT ? tabs[index - 1] || tabs.at(-1) : tabs[index + 1] || tabs[0];
+        if (next && next !== uid) dispatch(activateTab(next));
       }
     });
   };
 }
 
-export function moveRight() {
-  return (dispatch: HyperDispatch, getState: () => HyperState) => {
-    dispatch({
-      type: UI_MOVE_RIGHT,
-      effect() {
-        const state = getState();
-        const uid = getSurfaceUid(state);
-        const tabUids = getTabUids(state);
-        const index = tabUids.indexOf(uid ?? '');
-        const next = tabUids[index + 1] || tabUids[0];
-        if (!next || next === uid) {
-          console.log('ignoring right move action');
-        } else {
-          dispatch(activateTab(next));
-        }
-      }
-    });
-  };
-}
+export const moveLeft = () => moveToAdjacentTab(UI_MOVE_LEFT);
+export const moveRight = () => moveToAdjacentTab(UI_MOVE_RIGHT);
 
 const getLastTabIndex = (state: HyperState): number => getTabUids(state).length - 1;
 
@@ -244,51 +210,60 @@ export function moveTo(i: number | 'last') {
   };
 }
 
-export function windowMove(window: any) {
+function refreshFontSmoothing(payload: {window?: unknown}) {
   return (dispatch: HyperDispatch) => {
     dispatch({
       type: UI_WINDOW_MOVE,
-      window,
+      ...payload,
       effect() {
         dispatch(setFontSmoothing());
       }
     });
   };
+}
+
+export function windowMove(window: unknown) {
+  return refreshFontSmoothing({window});
 }
 
 export function windowGeometryChange() {
-  return (dispatch: HyperDispatch) => {
-    dispatch({
-      type: UI_WINDOW_MOVE,
-      effect() {
-        dispatch(setFontSmoothing());
-      }
-    });
-  };
+  return refreshFontSmoothing({});
 }
 
+function launchPath(path: string, kind: Parameters<typeof openPath>[1], dispatch: HyperDispatch) {
+  const route = openPath(path, kind);
+  if (!route.ok) {
+    notify('Unable to open file', 'The file name contains a control character or line separator.');
+    return;
+  }
+  if (route.kind === 'directory') {
+    dispatch(requestSession(undefined, {cwd: route.cwd}));
+    return;
+  }
+  const requestId = crypto.randomUUID();
+  const input = fileInput(route.path, route.kind);
+  queueFile(
+    transport,
+    requestId,
+    (uid) => dispatch(sendSessionData({uid, ...input})),
+    () => notify('Unable to open file', 'The session ended before producing output.')
+  );
+  dispatch(requestSession(undefined, {requestId}));
+}
+
+/** Example: dispatch(openFile('/work')) opens an existing directory as a new session's cwd. */
 export function openFile(path: string) {
   return (dispatch: HyperDispatch) => {
     dispatch({
       type: UI_OPEN_FILE,
       effect() {
-        stat(path, (err: any, stats: Stats) => {
+        stat(path, (err, stats) => {
           if (err) {
-            notify('Unable to open path', `"${path}" doesn't exist.`, {error: err});
-          } else {
-            let command = escapeShellCmd(path).replaceAll(' ', String.raw`\ `);
-            if (stats.isDirectory()) {
-              command = `cd ${command}\n`;
-            } else if (stats.isFile() && isExecutable(stats)) {
-              command += '\n';
-            }
-            transport.once('session add', ({uid}) => {
-              transport.once('session data', () => {
-                dispatch(sendSessionData({uid, data: command}));
-              });
-            });
+            notify('Unable to open path', 'The path could not be inspected.');
+            dispatch(requestSession());
+            return;
           }
-          dispatch(requestSession());
+          launchPath(path, openFileKind(stats), dispatch);
         });
       }
     });

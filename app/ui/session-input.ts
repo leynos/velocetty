@@ -1,18 +1,24 @@
 /** @file Route renderer data events to the selected session and record only actual writes. */
 import type {MainEvents} from '@shared/types/common';
 import {lookupForeground, type DropSession, type ForegroundPorts} from '../utils/foreground-shell';
-import {literalResult, type Report} from '../utils/shell-quoting';
+import {literalResult, quoteExecutable, type Report} from '../utils/shell-quoting';
 
 type InputPorts = ForegroundPorts & {report: Report};
 
 /** Example: insertDroppedPath(session, "two words", ports) inserts one argument without a newline. */
-export function insertDroppedPath(session: DropSession, value: string, ports: InputPorts): boolean {
+export function insertDroppedPath(
+  session: DropSession,
+  value: string,
+  ports: InputPorts,
+  mode: 'insert' | 'executable' = 'insert'
+): boolean {
   const result = lookupForeground(session, ports);
   if (!result.ok) {
     ports.report(result.reason, 'unknown');
     return false;
   }
-  const literal = literalResult(value, result.shell);
+  const quote = mode === 'executable' ? quoteExecutable : literalResult;
+  const literal = quote(value, result.shell);
   if (literal.kind === 'refused') {
     ports.report(literal.reason, literal.shell);
     return false;
@@ -35,7 +41,7 @@ export function createSessionInputHandler({sessions, now, record, ...ports}: Ses
     if (!session) return;
     const writeTimestampMs = now();
     if (escaped) {
-      if (!insertDroppedPath(session, data, ports)) return;
+      if (!insertDroppedPath(session, data, ports, escaped === 'executable' ? escaped : 'insert')) return;
     } else {
       session.write(data);
     }

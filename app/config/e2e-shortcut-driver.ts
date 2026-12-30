@@ -3,7 +3,7 @@
  * The lane proves a shortcut executes its command by pressing it, not by
  * reading the configuration that declares it. This module is the main-process
  * half: the test appends one shortcut per line to a request file, and the
- * probe presses that chord in the newest window's page. The press reports the
+ * probe presses that chord in the original window's page. The press reports the
  * command it emitted, captured while the key event was dispatched, so the
  * harness never has to infer attribution from a marker count.
  *
@@ -63,7 +63,7 @@ export type ShortcutOutcome =
   | Readonly<{kind: 'unbound'}>
   | Readonly<{kind: 'rejected'}>;
 
-/** The window a press should reach: the focused window, else the newest one. */
+/** The initial window for a scenario: the focused window, else the newest one. */
 const targetWindow = (): BrowserWindow | undefined =>
   BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows().at(-1);
 
@@ -232,12 +232,32 @@ const pressAndObserve = async (
  * await sendShortcut('ctrl+alt+shift+n', '#7'); // its marker names request #7
  * ```
  */
-export const sendShortcut = async (text: string, pressToken?: string): Promise<ShortcutOutcome> => {
+export const sendShortcut = async (
+  text: string,
+  pressToken?: string,
+  window = targetWindow()
+): Promise<ShortcutOutcome> => {
   const chord = parseShortcut(text);
-  const window = targetWindow();
   const press = chord === undefined ? undefined : toKeyPress(chord);
   if (press === undefined || window === undefined) {
     return {kind: 'rejected'};
   }
   return pressAndObserve(window, press, pressToken);
 };
+
+/**
+ * A window:new press changes focus. Keep testing the renderer which actually
+ * held the old binding so a blank new window cannot pass a removal check.
+ *
+ * @example
+ * const press = createScenarioPress();
+ * await press('ctrl+n');
+ * await press('ctrl+m');
+ */
+export function createScenarioPress() {
+  let original: BrowserWindow | undefined;
+  return (text: string, token?: string) => {
+    original ??= targetWindow();
+    return original ? sendShortcut(text, token, original) : Promise.resolve({kind: 'rejected'} as const);
+  };
+}

@@ -337,7 +337,7 @@ type PressAndAwaitRequest = Readonly<{
 /**
  * Presses one chord until the probe reports that a live page took the press.
  *
- * A chord the probe rejects is retried, because the newest window may still be
+ * A chord the probe rejects is retried, because the selected window may still be
  * loading its first document: `window:new` spawns a window that has no body
  * for a while, and the probe cannot press into one. The pause between attempts
  * gives that document time to load. The loop stops at the first verdict that

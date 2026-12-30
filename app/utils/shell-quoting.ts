@@ -25,7 +25,7 @@ type LiteralResult = {kind: 'literal'; text: string} | {kind: 'refused'; reason:
 export function literalResult(value: string, shell: ShellTarget | null): LiteralResult {
   const name = shell === unverifiedConpty ? 'unknown' : shellName(shell);
   // Terminal line discipline acts on controls before the shell parses quotes.
-  if (/\p{Cc}/u.test(value)) {
+  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value)) {
     return {kind: 'refused', reason: 'control-character', shell: name};
   }
   if (shell === unverifiedConpty) return quoteForConpty(value);
@@ -53,4 +53,14 @@ function quoteForConpty(value: string): LiteralResult {
   const ambiguous = value.includes(String.raw`\\`) || value.endsWith('\\');
   if (/^[\p{L}\p{M}\p{N} _.:/\\'‘’‚‛()-]+$/u.test(value) && !ambiguous) return {kind: 'literal', text: `"${value}"`};
   return {kind: 'refused', reason: 'unsupported-shell', shell: 'unknown'};
+}
+
+/** Example: PowerShell requires the call operator before a quoted executable. */
+export function quoteExecutable(value: string, shell: ShellTarget): LiteralResult {
+  if (shell === unverifiedConpty) return {kind: 'refused', reason: 'unsupported-shell', shell: 'unknown'};
+  const literal = literalResult(value, shell);
+  if (literal.kind === 'refused') return literal;
+  const prefix = ['powershell', 'pwsh'].includes(shellName(shell)) ? '& ' : '';
+  // Submit only the successfully quoted path. Sending a separate newline could submit a previous command.
+  return {kind: 'literal', text: `${prefix + literal.text}\n`};
 }
