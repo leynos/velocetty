@@ -39,13 +39,30 @@ function pixelDiffers(left: DecodedPng, right: DecodedPng, offset: number) {
   return false;
 }
 
-function cellDiffers(left: DecodedPng, right: DecodedPng, region: PixelRegion) {
+function* changedCoordinates(left: DecodedPng, right: DecodedPng, region: PixelRegion) {
   for (let y = region.top; y < region.bottom; y++) {
     for (let x = region.left; x < region.right; x++) {
-      if (pixelDiffers(left, right, (y * left.width + x) * left.channels)) return true;
+      if (pixelDiffers(left, right, (y * left.width + x) * left.channels)) yield {x, y};
     }
   }
-  return false;
+}
+
+function cellDiffers(left: DecodedPng, right: DecodedPng, region: PixelRegion) {
+  return !changedCoordinates(left, right, region).next().done;
+}
+
+function hasGlyphStroke(start: DecodedPng, final: DecodedPng, region: PixelRegion) {
+  let changed = 0;
+  const columns = new Set<number>();
+  const rows = new Set<number>();
+  for (const {x, y} of changedCoordinates(start, final, region)) {
+    columns.add(x);
+    rows.add(y);
+    changed++;
+  }
+  // A lone changed pixel can be capture noise, but even the smallest recorded
+  // punctuation mark spans several pixels in both axes.
+  return changed >= 4 && columns.size >= 2 && rows.size >= 2;
 }
 
 function withinImage(start: number, end: number, size: number) {
@@ -78,7 +95,7 @@ function requireGlyphCells(line: GlyphRow) {
     if (!isVisibleRegion(start, region)) {
       throw new Error(`Rapid reference image does not contain glyph cell at row ${row}, column ${column}`);
     }
-    if (!cellDiffers(start, final, region)) {
+    if (!hasGlyphStroke(start, final, region)) {
       throw new Error(`Rapid reference image lacks glyph at row ${row}, column ${column}`);
     }
   }

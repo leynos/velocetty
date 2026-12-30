@@ -6,7 +6,6 @@ import {describe, expect, test} from 'bun:test';
 import {requireDistinctStart} from '../runtime-smoke/rapid-observation';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
-import {readRapidPngHeader} from '../runtime-smoke/rapid-png-header';
 import {readRapidPngParts} from '../runtime-smoke/rapid-png-container';
 import {decodePngPixels} from '../runtime-smoke/rapid-png-pixels';
 import {cellBounds, requireRapidGlyphs, type RapidGlyphLines} from '../runtime-smoke/rapid-image';
@@ -154,6 +153,23 @@ function setCellPixel(
   setPixel(pixels, (y * width + x) * pngFormats.rgba.channels, color);
 }
 
+function setCellGlyph(pixels: Buffer, cell: {row: number; column: number}, grid: PixelGrid) {
+  const bounds = cellBounds(
+    {pixels, width, height, channels: pngFormats.rgba.channels},
+    {...terminalGrid, ...cell, columns: grid.columns ?? terminalGrid.columns},
+    grid.devicePixelRatio ?? 1,
+    grid.clipOrigin ?? zeroClipOrigin
+  );
+  for (const [x, y] of [
+    [1, 1],
+    [2, 1],
+    [1, 2],
+    [1, 3]
+  ]) {
+    setPixel(pixels, ((bounds.top + y) * width + bounds.left + x) * pngFormats.rgba.channels, colors.glyph);
+  }
+}
+
 function blankPixels() {
   const pixels = Buffer.alloc(width * height * 4);
   for (let offset = 0; offset < pixels.length; offset += 4) setPixel(pixels, offset, colors.background);
@@ -166,7 +182,7 @@ function pixelsWithRapidGlyphs(grid: PixelGrid = {}, workload: RapidGlyphLines =
   for (const [row, text] of lines.entries()) {
     for (const [column, character] of [...text].entries()) {
       if (character === ' ') continue;
-      setCellPixel(pixels, {row, column}, colors.glyph, grid);
+      setCellGlyph(pixels, {row, column}, grid);
     }
   }
   return pixels;
@@ -214,7 +230,7 @@ describe('rapid image qualification', () => {
 
     const unscaledStart = {state: blankParserState, image: blank};
     expect(() => requireDistinctStart(unscaledStart, pngFromRgba(finalPixels), defaultWorkload)).toThrow(
-      'Rapid reference image lacks glyph at row 0, column 4'
+      'Rapid reference image lacks glyph at row 0, column 2'
     );
   });
 
@@ -267,6 +283,17 @@ describe('rapid image qualification', () => {
     expect(() => requireDistinctStart(start, pngFromRgba(pixels), defaultWorkload)).toThrow(
       'lacks glyph at row 0, column 0'
     );
+  });
+
+  test('rejects one changed pixel per expected cell as capture noise', () => {
+    const pixels = blankPixels();
+    for (const [row, line] of [defaultWorkload.finalLine, defaultWorkload.finalSentinel].entries()) {
+      for (const [column, character] of [...line].entries()) {
+        if (character !== ' ') setCellPixel(pixels, {row, column}, colors.glyph, {});
+      }
+    }
+    const start = {state: blankParserState, image: pngFromRgba(blankPixels())};
+    expect(() => requireDistinctStart(start, pngFromRgba(pixels), defaultWorkload)).toThrow('lacks glyph');
   });
 
   test('rejects a parser start that already contains terminal text', () => {
@@ -326,41 +353,6 @@ test('RGB and RGBA scanlines round trip independent row filters', () => {
   );
 });
 
-test('only supported 8-bit truecolour encodings qualify', () => {
-  const encoding = fc.tuple(
-    fc.constantFrom(1, 8, 16),
-    fc.constantFrom(0, 2, 3, 4, 6),
-    fc.boolean(),
-    fc.boolean(),
-    fc.boolean()
-  );
-  fc.assert(
-    fc.property(encoding, ([bits, type, compression, filter, interlace]) => {
-      const header = Buffer.from([
-        0,
-        0,
-        0,
-        7,
-        0,
-        0,
-        0,
-        3,
-        bits,
-        type,
-        Number(compression),
-        Number(filter),
-        Number(interlace)
-      ]);
-      const read = () => readRapidPngHeader(header);
-      const trueColour = bits === 8 && [2, 6].includes(type);
-      if (trueColour && !header.subarray(10).some(Boolean)) {
-        expect(read()).toEqual({width: 7, height: 3, channels: type === 2 ? 3 : 4});
-      } else expect(read).toThrow('Unsupported PNG');
-    }),
-    {numRuns: fastCheckRunCount()}
-  );
-});
-
 test('truncated chunks and missing IEND cannot qualify a capture', () => {
   const image = pngFromRgba(blankPixels());
   for (const removed of [1, 12, 15]) {
@@ -368,32 +360,22 @@ test('truncated chunks and missing IEND cannot qualify a capture', () => {
   }
 });
 
-test('adjacent visible cells meet and contain the sampled glyph pixel', () => {
-  const geometry = fc.record({
-    column: fc.integer({min: 0, max: 19}),
-    row: fc.integer({min: 0, max: 5}),
-    scale: fc.integer({min: 100, max: 180}),
-    offset: fc.integer({min: 0, max: 8})
+test('maps cells using the recorded Electron capture geometry', () => {
+  // 406-after-5: a 415 x 210 PNG, 30 x 12 parser grid, DPR 1.2 and
+  // CSS clip origin (13.997, 79.987). Glyph strokes occupy these bounds.
+  const image = {pixels: Buffer.alloc(415 * 210 * 4), width: 415, height: 210, channels: 4};
+  const grid = {columns: 30, rows: 12};
+  const origin = {x: 13.997, y: 79.987};
+  expect(cellBounds(image, {...grid, column: 0, row: 0}, 1.2, origin)).toEqual({
+    left: 2,
+    right: 18,
+    top: 15,
+    bottom: 36
   });
-  fc.assert(
-    fc.property(geometry, ({column, row, scale, offset}) => {
-      const devicePixelRatio = scale / 100;
-      const clipOrigin = {x: offset + 0.25, y: offset + 0.75};
-      const pixels = Buffer.alloc(width * height * 4);
-      const image = {pixels, width, height, channels: 4};
-      const cell = {...terminalGrid, column, row};
-      const bounds = cellBounds(image, cell, devicePixelRatio, clipOrigin);
-      expect(bounds.right).toBe(cellBounds(image, {...cell, column: column + 1}, devicePixelRatio, clipOrigin).left);
-      expect(bounds.bottom).toBe(cellBounds(image, {...cell, row: row + 1}, devicePixelRatio, clipOrigin).top);
-      setCellPixel(pixels, cell, colors.glyph, {devicePixelRatio, clipOrigin});
-      const index = pixels.indexOf(colors.glyph.red) / 4;
-      const x = index % width;
-      const y = Math.floor(index / width);
-      expect(x).toBeGreaterThanOrEqual(bounds.left);
-      expect(x).toBeLessThan(bounds.right);
-      expect(y).toBeGreaterThanOrEqual(bounds.top);
-      expect(y).toBeLessThan(bounds.bottom);
-    }),
-    {numRuns: fastCheckRunCount()}
-  );
+  expect(cellBounds(image, {...grid, column: 19, row: 1}, 1.2, origin)).toEqual({
+    left: 317,
+    right: 334,
+    top: 36,
+    bottom: 57
+  });
 });

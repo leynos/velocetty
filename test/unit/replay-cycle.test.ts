@@ -19,11 +19,14 @@ test('each cycle verifies the full schedule and final sentinel before measuremen
     sentinel: (last) => {
       calls.push(last);
     },
-    measure: async (_samples, _last, elapsed) => elapsed
+    measure: async (_samples, _last, elapsed) => {
+      calls.push('measure');
+      return elapsed;
+    }
   });
   expect(await cycle(() => 1)).toBe(1);
   expect(await cycle(() => 2)).toBe(2);
-  expect(calls).toEqual(['first-last', 'last', 'reset', 'first-last', 'last']);
+  expect(calls).toEqual(['first-last', 'last', 'measure', 'reset', 'first-last', 'last', 'measure']);
 });
 
 test('writer locale replies require three non-empty strings', () => {

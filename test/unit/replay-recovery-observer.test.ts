@@ -54,3 +54,31 @@ test('recovery observer keeps journal failures visible to the driver', async () 
     createRecoveryObserver(journal, context)({type: 'image', suffix: '', image: Buffer.alloc(0)})
   ).rejects.toThrow('image write failed');
 });
+
+test('recovery observer routes every context channel and pair to the context journal', () => {
+  const calls: unknown[][] = [];
+  const recordingContext: ContextJournal = {
+    initial: (count) => calls.push(['initial', count]),
+    delivery: (count) => calls.push(['delivery', count]),
+    restore: (count) => calls.push(['restore', count]),
+    pair: (pair) => calls.push(['pair', pair])
+  };
+  const journal: RecoveryJournal = {
+    stage: async () => {},
+    sample: async () => {},
+    image: async () => {},
+    report: async () => {}
+  };
+  const observe = createRecoveryObserver(journal, recordingContext);
+  const pair = {mounted: 2, reported: 1, unownedWebGL: 0};
+  observe({type: 'context', channel: 'initial', count: 1});
+  observe({type: 'context', channel: 'delivery', count: 2});
+  observe({type: 'context', channel: 'restore', count: 3});
+  observe({type: 'pair', pair});
+  expect(calls).toEqual([
+    ['initial', 1],
+    ['delivery', 2],
+    ['restore', 3],
+    ['pair', pair]
+  ]);
+});

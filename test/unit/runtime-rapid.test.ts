@@ -176,6 +176,9 @@ describe('rapid PTY trace', () => {
     expect(first.sha256).not.toBe(manifest.rawBytes.sha256);
     expect(first.redrawCount).toBe(rapidRedrawCount);
     expect(text.match(/REDRAW-/g)).toHaveLength(rapidRedrawCount);
+    expect([...(text.match(/REDRAW-\d\d/g) ?? [])]).toEqual(
+      Array.from({length: rapidRedrawCount}, (_, index) => `REDRAW-${String(index).padStart(2, '0')}`)
+    );
     expect(text.indexOf('\u001B[?2026h')).toBeLessThan(text.indexOf('REDRAW-00'));
     expect(text.lastIndexOf('\u001B[?2026l')).toBeGreaterThan(text.lastIndexOf('REDRAW-31'));
     expect(text).toContain(rapidFinalSentinel);

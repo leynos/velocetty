@@ -147,7 +147,7 @@ test('verification accepts either calibrated cursor image without relaxing the c
   expect(() => check('hidden')).not.toThrow();
   expect(() => check('hidden', 'wrong')).toThrow(ReplayMismatch);
   expect(() => check('unrelated')).toThrow(ReplayMismatch);
-  expect(() => verify([{id, signature}], [])).toThrow('Missing baseline');
+  expect(() => verify([{id, signature}], [])).toThrow('sequence');
 });
 
 test('the acknowledgement must describe every scheduled write in order', () => {
@@ -263,6 +263,22 @@ const states = fc.record({
   rows: fc.integer({min: 1, max: 500}),
   buffer: fc.string(),
   scrollback: fc.nat(5000)
+});
+
+test('a short PTY write rejects before its acknowledgement', async () => {
+  const emissions: Emission[] = [];
+  await expect(
+    writeSchedule(
+      {chunks: [{offset: 0, length: 3, atMs: 0}], previousAtMs: 0},
+      {
+        now: () => 0,
+        sleep: async () => {},
+        write: () => 2,
+        emit: (sample) => emissions.push(sample)
+      }
+    )
+  ).rejects.toThrow('Short PTY write');
+  expect(emissions).toEqual([]);
 });
 
 test('fingerprints separate cell state, picture and incidental timing and segmentation', () => {

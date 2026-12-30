@@ -114,6 +114,12 @@ map each parser cell to its raster region. After delivery and restoration, the
 final parser state, cursor, grid, buffer, cell state and image must match the
 reference. A stale reference image at the start fails the trial.
 
+The image check requires a multi-pixel stroke across both axes in each expected
+glyph cell; a single changed pixel does not qualify. The screenshot's clip
+origin and observed device-pixel ratio still locate the cells. A saved
+synthetic Electron capture checks that mapping without relaunching Electron.
+This is evidence of visible marks, not a recognition test for the letter shapes.
+
 For hidden-tab trials, `presentation.deliveryActivity` records whether the
 original pane is active just before the write and after acknowledgement. Either
 value being true fails the trial. Other modes report `null`.

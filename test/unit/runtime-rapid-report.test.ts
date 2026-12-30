@@ -114,6 +114,15 @@ describe('rapid report builder', () => {
     expect(report.memory.totalWorkingSetKiB).toEqual({beforeScenario: 140, afterScenario: 160});
     expect(report.contexts).toMatchObject({reference: 1, beforeScenario: 1, afterHide: 1, afterScenario: 1});
   });
+  test('records null restore durations for a visible trial', () => {
+    const input = trial();
+    input.mode = 'visible';
+    input.timings.restoreStarted = null;
+    expect(buildRapidReport(input).timingMs).toMatchObject({
+      restoreToParserObservation: null,
+      restoreToCaptureCompletion: null
+    });
+  });
 });
 
 test('any failed comparison rejects the recorded trial', async () => {
