@@ -6,6 +6,7 @@ interface CapturedTerminal {
   parser: {registerOscHandler: (id: number, handler: () => Promise<boolean>) => {dispose: () => void}};
   buffer: {
     active: {
+      baseY: number;
       length: number;
       getLine: (index: number) => {translateToString: (trimRight: boolean) => string} | undefined;
     };
@@ -264,3 +265,20 @@ export const waitForCondition = async (condition: () => Promise<boolean>, timeou
   }
   throw new Error(message);
 };
+
+/** Check a complete line above the live viewport, for example after a pane move. */
+export async function hasScrollbackLine(page: Page, expected: string): Promise<boolean> {
+  const fiber = await page.locator('.term_active .term_wrapper').evaluateHandle(findFiber);
+  const component = await fiber.evaluateHandle(findComponent).finally(() => fiber.dispose());
+  try {
+    return await component.evaluate(({term}, line) => {
+      const {active} = term.buffer;
+      for (let index = 0; index < active.baseY; index += 1) {
+        if (active.getLine(index)?.translateToString(true) === line) return true;
+      }
+      return false;
+    }, expected);
+  } finally {
+    await component.dispose();
+  }
+}
