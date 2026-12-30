@@ -17,7 +17,7 @@
  * - Translation hook: `lib/hooks/use-translation.ts`
  */
 import React, {act} from 'react';
-import {createRoot} from 'react-dom/client';
+import type {Root} from 'react-dom/client';
 
 import {expect, test} from 'bun:test';
 
@@ -97,7 +97,7 @@ const makeProps = (overrides: Partial<SearchBoxProps> = {}): SearchBoxProps => (
 const renderSearchBox = async (overrides: Partial<SearchBoxProps> = {}) => {
   const cleanup = await setupHappyDom();
   let container: HTMLDivElement | undefined;
-  let root: ReturnType<typeof createRoot> | undefined;
+  let root: Root | undefined;
 
   const teardown = async () => {
     try {
@@ -121,6 +121,8 @@ const renderSearchBox = async (overrides: Partial<SearchBoxProps> = {}) => {
     const SearchBoxComponent = await loadSearchBoxComponent();
     container = document.createElement('div');
     document.body.append(container);
+    // React determines input-event support on its first DOM import.
+    const {createRoot} = await import('react-dom/client');
     root = createRoot(container);
     const rootToRender = root;
     await act(async () => {
@@ -193,10 +195,6 @@ for (const [prop, expectedTitle] of searchNavigationLabelCases) {
 // SearchNavigation – button callbacks
 // ---------------------------------------------------------------------------
 
-// Separate test cases for navigation callbacks with search term propagation
-// The prev/next cases are marked as failing because Happy DOM does not reliably
-// propagate React synthetic event values. When the environment is upgraded to
-// support proper event propagation, remove the .failing() modifier.
 type SearchNavigationCallback = 'prev' | 'next';
 
 /** Callback result the navigation assertions read after the component fires. */
@@ -208,7 +206,7 @@ const navTermCallbackCases: Array<[SearchNavigationCallback, Exclude<SearchNavig
 ];
 
 for (const [callbackProp, labelProp, buttonTitle] of navTermCallbackCases) {
-  test.serial.failing(`SearchNavigation invokes the ${callbackProp} callback with the search term`, async () => {
+  test.serial(`SearchNavigation invokes the ${callbackProp} callback with the search term`, async () => {
     const searchTerm = 'test-query';
     let called = false;
     // Held on an object rather than in a `let`: the callback is only invoked
@@ -240,17 +238,12 @@ for (const [callbackProp, labelProp, buttonTitle] of navTermCallbackCases) {
       const input = await pollForElement<HTMLInputElement>(container, 'input[type="text"]');
 
       await act(async () => {
-        input.value = searchTerm;
-        const inputEvent = new Event('input', {bubbles: true});
-        Object.defineProperty(inputEvent, 'target', {
-          get: () => input,
-          enumerable: true
-        });
-        Object.defineProperty(inputEvent, 'currentTarget', {
-          get: () => input,
-          enumerable: true
-        });
-        input.dispatchEvent(inputEvent);
+        // Simulate an edit by the browser without updating React's value tracker.
+        const prototype = globalThis.window.HTMLInputElement.prototype;
+        const setter = Object.getOwnPropertyDescriptor(prototype, 'value')?.set;
+        if (!setter) throw new Error('Missing native input value setter');
+        setter.call(input, searchTerm);
+        input.dispatchEvent(new globalThis.window.Event('input', {bubbles: true}));
         await waitFor(0);
       });
 
