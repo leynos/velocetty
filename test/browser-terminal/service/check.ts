@@ -172,3 +172,22 @@ try {
 } finally {
   await controls.stop();
 }
+
+// Withhold credit beyond node-pty's close timer while an orphan keeps writing.
+const survivor = await launch(origin);
+try {
+  const pane = await terminal(survivor.bootstrap[0]);
+  const closed = once(pane.socket, 'close');
+  pane.stall();
+  pane.input("trap '' HUP; (sleep 0.05; printf '%0524288d' 3) & exit 9\n");
+  await waitForExit(pane.pid);
+  await pane.waitForStall();
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  assert.equal(pane.socket.readyState, WebSocket.OPEN, 'writer lost its PTY during backpressure');
+  pane.release();
+  await closed;
+  assert.equal(pane.status(), 9);
+  assert.ok(pane.text().includes(`${'0'.repeat(524_287)}3`));
+} finally {
+  await survivor.stop();
+}

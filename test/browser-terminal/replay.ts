@@ -36,10 +36,13 @@ export function replayHost(): BrowserTerminalHost {
   function output(session: string, current: Generation, bytes: Uint8Array) {
     if (bytes.length === 0) return;
     if (bytes.length > current.available) throw new Error('Outside replay credit');
+    // Nested sends can return before delivery. Snapshot at admission, then
+    // isolate each recipient from mutations by earlier listeners.
     current.available -= bytes.length;
     for (const receive of listeners) {
+      const frame = new Uint8Array(bytes);
       current.pending.add(() => {
-        if (listeners.has(receive)) receive({type: 'data', session, bytes});
+        if (listeners.has(receive)) receive({type: 'data', session, bytes: frame});
       });
     }
     deliverPending(current);

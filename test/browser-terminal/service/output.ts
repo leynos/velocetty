@@ -68,7 +68,7 @@ export function acknowledgeInput(socket: Outlet, session: string, bytes: number)
 
 /**
  * A paused socket misses the kernel tail when node-pty destroys it 200 ms
- * after waitpid. For example, resume a stalled pane when its shell exits,
+ * after waitpid. For example, resume a stalled pane when its supervisor exits,
  * even before credit arrives. The pending byte cap remains enforced.
  */
 export function watchTail(pty: Pick<IPty, 'pause' | 'resume'>, running: () => boolean) {

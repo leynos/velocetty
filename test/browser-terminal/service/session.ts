@@ -11,12 +11,24 @@ import {decode} from './protocol';
 
 const spawn = loadPtySpawn(path.resolve('app'));
 
+// node-pty starts its 200 ms close timer when the process it spawned exits.
+// Keep that leader alive while the interactive shell's descendants can write.
+// Ignore the observer's ancestors and zombies, which cannot hold the slave.
+const superviseShell = `
+PS1='fixture> ' /bin/bash --noprofile --norc -i
+status=$?
+while /usr/bin/pgrep -A -s "$$" -r R,S,D,T,t,I >/dev/null; do
+  sleep 0.05
+done
+exit "$status"
+`;
+
 function openShell(size: TerminalSize) {
-  return spawn('/bin/bash', ['--noprofile', '--norc'], {
+  return spawn('/bin/bash', ['--noprofile', '--norc', '-c', superviseShell], {
     ...size,
     encoding: null,
     name: 'xterm-256color',
-    env: {TERM: 'xterm-256color', LANG: 'C.UTF-8', PATH: '/usr/bin:/bin', PS1: 'fixture> '}
+    env: {TERM: 'xterm-256color', LANG: 'C.UTF-8', PATH: '/usr/bin:/bin'}
   });
 }
 

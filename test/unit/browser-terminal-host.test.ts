@@ -366,3 +366,26 @@ test('a failed nested drain releases the closing ID and discards undelivered cal
   host.send({type: 'close', session});
   expect(events).toEqual(['data', 'exit']);
 });
+
+test('nested replay input is independent of its sender and each recipient', () => {
+  const host = replayHost();
+  const session = 'A';
+  host.send({type: 'open', session, size: {cols: 80, rows: 24}});
+  const seen: number[] = [];
+  host.subscribe((event) => {
+    if (event.type !== 'data') return;
+    if (event.bytes[0] === 1) {
+      const bytes = new Uint8Array([2]);
+      host.send({type: 'input', session, bytes});
+      bytes.fill(3);
+    }
+    event.bytes.fill(4);
+  });
+  host.subscribe((event) => {
+    if (event.type === 'data') seen.push(...event.bytes);
+  });
+  const bytes = new Uint8Array([1]);
+  host.send({type: 'input', session, bytes});
+  expect(seen).toEqual([1, 2]);
+  expect(bytes[0]).toBe(1);
+});

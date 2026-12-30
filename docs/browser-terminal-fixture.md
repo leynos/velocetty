@@ -126,8 +126,9 @@ Use a disposable, trusted Linux development account with Bash. This grants real
 shell access as that account. The normal fixture still uses replay. Neither
 launcher runs in the application or ships in the package. Install the locked
 dependencies, build node-pty in app for the host Node ABI and install
-Playwright Chromium. Run from the checkout root. Node runs the native binding
-because this probe measures the Node PTY host.
+Playwright Chromium. Linux needs Bash and procps-ng with `/usr/bin/pgrep -A`
+support. Run from the checkout root. Node runs the native binding because this
+probe measures the Node PTY host.
 
 ```bash
 bun test/browser-terminal/build.ts
@@ -143,9 +144,11 @@ resizes to 97 by 31 and runs the shared `service/trace.ts` command. The command
 splits a UTF-8 character and a colour sequence across writes. The client
 verifies 135,168 digits before exit status 7, sends two 65,537-byte inputs to B
 and checks both shell PIDs after disconnect and exit. A separate 262,147-digit
-request tests a stall before closing the pane. The browser probe checks both
-prompts and the red `DONE` cells in the trace sentinel. Close its window to
-stop both sessions. Set `CHROMIUM_BIN` to select a local browser executable.
+request tests a stall before closing the pane. A background writer sends
+524,288 digits across a shell exit and a 350 ms stall before status 9. The
+browser probe checks both prompts and the red `DONE` cells in the trace
+sentinel. Close its window to stop both sessions. Set `CHROMIUM_BIN` to select
+a local browser executable.
 
 ### Wire version 1
 
@@ -164,14 +167,20 @@ replayed.
   closes the pane before sending any of that event. The PTY pauses at 64 KiB
   pending output. It reserves another 64 KiB for the crossing chunk and 64 KiB
   for the final kernel tail, for a hard cap of 192 KiB pending per pane. While
-  paused, the launcher checks the shell every 20 ms. It resumes reading when
-  the shell exits so node-pty's 200 ms close timeout does not discard the tail
+  paused, the launcher checks the supervisor every 20 ms. Reading resumes on
+  supervisor exit so node-pty's 200 ms close timeout does not discard the tail
   under normal scheduling.
 - Credit (4) carries an unsigned 32-bit count. The browser acknowledges
   output when xterm completes its write. The host acknowledges input after the
   Linux PTY accepts the bytes. Excess credit or queue overflow ends the
   affected connection. Shell exit waits for pending output to drain.
 - Close (5) has no payload. Exit (7) carries an unsigned 32-bit status.
+
+A Bash supervisor keeps the PTY session alive after the interactive shell
+exits. Every 50 ms it checks for other live session members, excluding itself
+and the observer. This preserves backpressure while a surviving child writes.
+Even an idle background job delays the exit status until it finishes. Closing
+the pane still stops the session.
 
 The fixture and Electron use `app/pty-spawn.ts` to load the application’s
 native PTY binding. The fixture keeps the shell, environment and flow control
