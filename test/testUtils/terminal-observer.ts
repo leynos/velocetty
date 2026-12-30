@@ -13,6 +13,7 @@ export interface CapturedTerminal {
   parser: {registerOscHandler: (id: number, handler: () => Promise<boolean>) => {dispose: () => void}};
   buffer: {
     active: {
+      baseY: number;
       length: number;
       getLine: (index: number) => {translateToString: (trimRight: boolean) => string} | undefined;
     };
@@ -153,8 +154,8 @@ async function consumeHandle<T, R>(handle: JSHandle<T>, work: (value: JSHandle<T
   }
 }
 
-async function resolveComponent(page: Page) {
-  const wrapper = page.locator('.term_wrapper').first();
+async function resolveComponent(page: Page, selector = '.term_wrapper') {
+  const wrapper = page.locator(selector).first();
   const fiber = await wrapper.evaluateHandle(findFiber);
   return consumeHandle(fiber, (handle) => handle.evaluateHandle(findComponent));
 }
@@ -176,4 +177,18 @@ async function observePane(pane: JSHandle<MountedPane>, stall?: TerminalObserver
 export async function installTerminalObserver(page: Page, stall?: TerminalObserverStall) {
   const pane = await resolvePane(page);
   await consumeHandle(pane, (handle) => observePane(handle, stall));
+}
+
+/** Check a complete line above the active pane's viewport after a move. */
+export async function hasScrollbackLine(page: Page, expected: string): Promise<boolean> {
+  const component = await resolveComponent(page, '.term_active .term_wrapper');
+  return consumeHandle(component, (handle) =>
+    handle.evaluate(({term}, line) => {
+      const {active} = term.buffer;
+      for (let index = 0; index < active.baseY; index += 1) {
+        if (active.getLine(index)?.translateToString(true) === line) return true;
+      }
+      return false;
+    }, expected)
+  );
 }

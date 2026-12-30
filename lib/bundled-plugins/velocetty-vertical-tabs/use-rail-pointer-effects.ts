@@ -39,9 +39,9 @@ export function useRailPointerEffects(context: EffectContext) {
     let frame = 0;
     const tick = () => {
       if (scrollRailAtPointer(railRef.current, rowsRef.current, pointerRef.current)) updateTarget(pointerRef.current);
-      frame = requestAnimationFrame(tick);
+      frame = globalThis.window.requestAnimationFrame(tick);
     };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    frame = globalThis.window.requestAnimationFrame(tick);
+    return () => globalThis.window.cancelAnimationFrame(frame);
   }, [drag, railRef, rowsRef, pointerRef, updateTarget]);
 }

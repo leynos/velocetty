@@ -8,21 +8,26 @@
 import {once} from 'node:events';
 import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {_electron, type ElectronApplication} from 'playwright';
+import {_electron, type ElectronApplication, type Page} from 'playwright';
 import {expect} from 'playwright/test';
 
 import {
   createIsolatedE2EEnvironment,
+  readActiveTerminalBuffer,
   resolveLaunchConfig,
   waitForRendererReady,
   withTimeout
 } from './electron-e2e-helpers';
 
 const probe = `
-import {appendFileSync, existsSync, writeFileSync} from 'node:fs';
+import {appendFileSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 const file = process.argv[2];
 process.stdin.setRawMode?.(true);
-process.stdin.on('data', data => appendFileSync(file, data));
+// The warm-up key is removed from the file before the measured presses.
+process.stdin.on('data', data => {
+  appendFileSync(file, data);
+  if (readFileSync(file, 'utf8') === 'paste-once-42'.repeat(3)) process.stdout.write('\\x1B[?2004h\\r\\nBRACKETED');
+});
 process.stdout.write('ready');
 writeFileSync(file + '.ready', 'ready');
 setInterval(() => {
@@ -95,6 +100,68 @@ async function focusRecorder(app: ElectronApplication, record: string) {
   return page;
 }
 
+// Observe each main-process write independently of ConPTY chunking or echo.
+async function observeWrites(app: ElectronApplication) {
+  return app.evaluateHandle(({BrowserWindow}) => {
+    const session = [...BrowserWindow.getAllWindows()[0].sessions.values()].at(-1);
+    if (!session?.pty) throw new Error('Expected a live recording shell');
+    const writes: string[] = [];
+    const write = session.write.bind(session);
+    session.write = (text: string) => {
+      writes.push(text);
+      write(text);
+    };
+    return () => writes;
+  });
+}
+
+async function checkBracketedPaste(app: ElectronApplication, page: Page) {
+  await expect.poll(() => readActiveTerminalBuffer(page)).toContain('BRACKETED');
+  await app.evaluate(({clipboard}) => clipboard.writeText('first\nsecond'));
+  await pressPaste(app);
+}
+
+async function checkSplitPaste(app: ElectronApplication, page: Page, record: string) {
+  await app.evaluate(({clipboard}) => clipboard.writeText('paste-once-42'));
+  await writeFile(record + '.ready', '');
+  await page.keyboard.press('Control+Shift+D');
+  await expect(page.locator('.xterm')).toHaveCount(2);
+  await expect(page.locator('.term_active textarea')).toBeFocused();
+  await expect.poll(() => readFile(record + '.ready', 'utf8')).toBe('ready');
+  const split = await observeWrites(app);
+  await app.evaluate(({Menu, BrowserWindow}) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById('velocetty-edit-paste');
+    if (!item) throw new Error('Paste menu is missing');
+    const target = BrowserWindow.getAllWindows()[0];
+    // MenuItem.click takes the focused contents last, unlike a template callback.
+    item.click({}, target, target.webContents);
+  });
+  await expect.poll(() => split.evaluate((read) => read())).toEqual(['paste-once-42']);
+  await app.evaluate(({clipboard}) => clipboard.writeText('first\nsecond'));
+  await pressPaste(app);
+  await expect.poll(() => split.evaluate((read) => read())).toEqual(['paste-once-42', 'first\rsecond']);
+  await app.evaluate(async ({clipboard, ClipboardItem}) => {
+    await clipboard.write([
+      new ClipboardItem({'text/uri-list': 'file:///C:/paste%20fixture.txt', 'text/plain': 'wrong text'})
+    ]);
+  });
+  await pressPaste(app);
+  await expect
+    .poll(() => split.evaluate((read) => read()))
+    .toEqual(['paste-once-42', 'first\rsecond', String.raw`"C:\paste fixture.txt"`]);
+  await page.keyboard.press('Control+,');
+  const search = page.locator('input[type="search"]');
+  await search.focus();
+  await search.pressSequentially('shells');
+  await search.press('Backspace');
+  await expect(search).toHaveValue('shell');
+  await search.press('Control+a');
+  await app.evaluate(({clipboard}) => clipboard.writeText('font'));
+  await pressPaste(app);
+  await expect(search).toHaveValue('font');
+  expect(await split.evaluate((read) => read())).toHaveLength(3);
+}
+
 async function checkPasteOnce() {
   const profile = await createIsolatedE2EEnvironment();
   const script = path.join(profile.tempHome, 'record-paste.mjs');
@@ -126,15 +193,21 @@ async function checkPasteOnce() {
         return (await clipboard.readText()) === text;
       }, marker);
       expect(hasMarker).toBe(true);
-      console.log('Recorder and clipboard ready');
+      const writes = await observeWrites(app);
       await pressPaste(app);
       await expect.poll(() => readFile(record, 'utf8')).toBe(marker);
       console.log('Verified the first shortcut');
       await pressPaste(app);
-      await expect.poll(() => readFile(record, 'utf8')).toBe(marker + marker);
-      // A later platform callback must not append a third copy.
+      await pressPaste(app);
+      await expect.poll(() => readFile(record, 'utf8')).toBe(marker.repeat(3));
+      // A later platform callback must not append a fourth copy.
       await page.waitForTimeout(200);
-      expect(await readFile(record, 'utf8')).toBe(marker + marker);
+      expect(await readFile(record, 'utf8')).toBe(marker.repeat(3));
+      await checkBracketedPaste(app, page);
+      const payloads = [marker, marker, marker, '\x1B[200~first\rsecond\x1B[201~'];
+      await expect.poll(() => writes.evaluate((read) => read())).toEqual(payloads);
+      await checkSplitPaste(app, page, record);
+      expect(await writes.evaluate((read) => read())).toEqual(payloads);
     } catch (error) {
       console.error('Windows paste assertion failed', error);
       throw error;

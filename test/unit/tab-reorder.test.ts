@@ -51,6 +51,8 @@ test('all valid moves are permutations and preserve every other relative order',
     );
     for (const {source, target, position} of moves) {
       const moved = moveTabUid(order, source, target, position);
+      if (source === target) expect(moved).toEqual(order);
+      else expect(moved.indexOf(source) - moved.indexOf(target)).toBe(position === 'before' ? -1 : 1);
       expect(moved.toSorted()).toEqual(order.toSorted());
       expect(moved.filter((uid) => uid !== source)).toEqual(order.filter((uid) => uid !== source));
     }
@@ -194,4 +196,35 @@ test('moving a sibling of a nested split keeps every remaining parent link valid
   expect(activeSessions[source]).toBe('nested');
   expect(groups[source]?.children.length).toBe(2);
   for (const child of groups[source]?.children ?? []) expect(groups[child]?.parentUid).toBe(source);
+});
+
+function requiredGroup(groups: HyperState['termGroups']['termGroups'], uid: string) {
+  const group = groups[uid];
+  if (!group) throw new Error('Missing pane group ' + uid);
+  return group;
+}
+
+test('moving the middle pane shares its width across both surviving siblings', async () => {
+  const {movePane, resizeTermGroup} = await import('../../lib/actions/term-groups');
+  const store = makeStore();
+  add(store, 'a');
+  add(store, 'b', 'a');
+  add(store, 'c', 'b');
+  add(store, 'destination');
+  const [source, target] = terminalUids(store.getState());
+  store.dispatch(resizeTermGroup(source, [0.25, 0.25, 0.5]));
+  store.dispatch(setActiveSession('b'));
+  store.dispatch(movePane({uid: 'b', source, target}));
+
+  const {termGroups: groups, activeSessions} = store.getState().termGroups;
+  const children = requiredGroup(groups, source).children.asMutable();
+  expect(children.map((id) => groups[id]?.sessionUid)).toEqual(['a', 'c']);
+  for (const child of children) expect(groups[child]?.parentUid).toBe(source);
+  expect(requiredGroup(groups, source).sizes?.asMutable()).toEqual([0.375, 0.625]);
+  expect(activeSessions.asMutable()).toEqual({[source]: 'a', [target]: 'b'});
+  expect(
+    requiredGroup(groups, target)
+      .children.asMutable()
+      .map((id) => groups[id]?.sessionUid)
+  ).toEqual(['destination', 'b']);
 });

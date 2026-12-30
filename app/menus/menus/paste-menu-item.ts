@@ -4,8 +4,11 @@ import type {Input, MenuItemConstructorOptions} from 'electron';
 const controlKeys = new Set(['ctrl', 'control', 'cmdorctrl', 'commandorcontrol']);
 
 function isStandardPaste(accelerator?: string | null) {
-  const parts = accelerator?.toLowerCase().split('+');
-  if (parts?.length !== 3 || parts.pop() !== 'v') return false;
+  const parts = accelerator
+    ?.toLowerCase()
+    .split('+')
+    .map((part) => part.trim());
+  if (parts?.length !== 3 || !parts.includes('v')) return false;
   return parts.includes('shift') && parts.some((part) => controlKeys.has(part));
 }
 export const pasteItemId = 'velocetty-edit-paste';

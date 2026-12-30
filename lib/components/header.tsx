@@ -12,10 +12,11 @@ import {VerticalTabsRail} from '../bundled-plugins/velocetty-vertical-tabs/rail'
 import * as styles from './header.module.css';
 
 const Tabs = decorate(Tabs_, 'Tabs');
+const VerticalTabs = decorate(VerticalTabsRail, 'Tabs', {cacheKey: 'VerticalTabs'});
 
 /** Chooses the one strip mounted for this window. */
 const renderTabStrip = (isVertical: boolean, props: TabsProps, onMoveTab: HeaderProps['onMoveTab']) =>
-  isVertical ? <VerticalTabsRail {...props} onMoveTab={onMoveTab} /> : <Tabs {...props} />;
+  isVertical ? <VerticalTabs {...props} onMoveTab={onMoveTab} /> : <Tabs {...props} />;
 
 /** Returns the control side when a horizontal strip can share its title row. */
 const sharedTitleRow = (props: HeaderProps): 'left' | 'right' | undefined => {

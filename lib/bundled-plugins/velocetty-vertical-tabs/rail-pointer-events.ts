@@ -29,6 +29,7 @@ const DRAG_THRESHOLD_PX = 6;
 
 const pointerDown = (event: ReactPointerEvent<HTMLButtonElement>, sourceUid: string, context: PointerContext) => {
   if (event.button !== 0 || !event.isPrimary) return;
+  if (event.pointerType === 'touch') return;
   context.suppressedClickUid.current = null;
   context.candidateRef.current = {
     sourceUid,
@@ -50,7 +51,6 @@ const pointerMove = (event: ReactPointerEvent<HTMLButtonElement>, context: Point
     if (distance < DRAG_THRESHOLD_PX) return;
     context.dragRef.current = {sourceUid: candidate.sourceUid, target: null};
     context.setDrag(context.dragRef.current);
-    context.suppressedClickUid.current = candidate.sourceUid;
   }
   event.preventDefault();
   context.updateTarget(point);
