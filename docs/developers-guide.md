@@ -1778,11 +1778,12 @@ a `catch` binding that is `unknown`. The index-access flag is the next step on
 the ratchet, one directory at a time.
 
 Enabling `exactOptionalPropertyTypes` resolved 84 diagnostics on the current
-stack. Local contracts admit explicit `undefined` only where producers already
-write it and consumers treat it as unspecified. At third-party boundaries,
-optional keys with undefined values are omitted. Reducers narrow values before
-writing state fields that must remain defined, and a successful config reload
-omits its `errors` property.
+stack. Local contracts permit explicit `undefined` when producers supply it. In
+live configuration patches, an omitted key retains its value, while an explicit
+`undefined` removes that optional key. At third-party boundaries, optional keys
+with undefined values are omitted. Reducers narrow values before writing state
+fields that must remain defined, and a successful config reload omits its
+`errors` property.
 
 The local typecheck omits four production configurations.
 
