@@ -231,7 +231,8 @@ terminal tab in the same window. The list follows the current tab order and
 excludes Settings and the source tab. The submenu appears only when another
 terminal tab exists. On a link, **Send to** appears above the link actions.
 With Quick Edit enabled, hold Shift while right-clicking elsewhere in the pane
-to open the menu without copying or pasting.
+to open the menu without copying or pasting. **Copy** uses the selection in the
+clicked pane, even when another split pane has focus.
 
 The pane keeps its shell and scrollback. It takes focus to the right of the
 destination’s active pane. If the source becomes empty, its tab closes.

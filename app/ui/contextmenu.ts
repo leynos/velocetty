@@ -12,6 +12,7 @@ import editMenu from '../menus/menus/edit';
 import shellMenu from '../menus/menus/shell';
 import {getDecoratedKeymaps} from '../plugins';
 import {linkMenuItems} from './link-context-menu';
+import {bindSelectionCopy} from './selection-copy';
 
 const separator: MenuItemConstructorOptions = {type: 'separator'};
 
@@ -37,17 +38,21 @@ const filterCutCopy = (selection: string, menuItem: MenuItemConstructorOptions) 
 const contextMenuTemplate = (
   selection: string,
   execCommand: CommandDispatcher,
-  link?: LinkTarget,
-  invokeLink?: (command: LinkMenuCommand) => void
+  writeText: (text: string) => void,
+  link?: Readonly<{target: LinkTarget; invoke: (command: LinkMenuCommand) => void}>
 ) => {
-  if (link && invokeLink) return linkMenuItems(link, invokeLink);
+  if (link) return linkMenuItems(link.target, link.invoke);
   const commandKeys = getCommandKeys(getDecoratedKeymaps());
   const _shell = shellMenu(
     commandKeys,
     execCommand,
     getProfiles().map((p) => p.name)
   ).submenu;
-  const _edit = editMenu(commandKeys, execCommand).submenu.filter(filterCutCopy.bind(null, selection));
+  const _edit = bindSelectionCopy(
+    editMenu(commandKeys, execCommand).submenu.filter(filterCutCopy.bind(null, selection)),
+    selection,
+    writeText
+  );
   return [..._edit, separator, ..._shell].filter((menuItem) => !Object.hasOwn(menuItem, 'enabled') || menuItem.enabled);
 };
 

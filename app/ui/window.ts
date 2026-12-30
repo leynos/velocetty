@@ -5,7 +5,7 @@ import {registerWindowDrops} from './window-drops';
 import {createSessionInputHandler} from './session-input';
 import {windowSessionPorts} from './window-session-ports';
 
-import {app, BrowserWindow, shell, Menu} from 'electron';
+import {app, BrowserWindow, clipboard, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
 
 import {pasteItemId, windowsPasteHandler} from '../menus/menus/paste-menu-item';
@@ -67,8 +67,11 @@ function registerLinkHandlers(
     const {sendTo} = readPaneMenu(request, (move) => rpc.emit('move pane', move));
     const capturedLink = externalLinkTarget(link);
     if (link != null && !capturedLink) console.warn('terminal-link', 'invalid-target');
-    const items = contextMenuTemplate(selection, execCommand, capturedLink ?? undefined, (command) =>
-      rpc.emit('invoke link command', command)
+    const items = contextMenuTemplate(
+      selection,
+      execCommand,
+      (text) => clipboard.writeText(text),
+      capturedLink ? {target: capturedLink, invoke: (command) => rpc.emit('invoke link command', command)} : undefined
     );
     Menu.buildFromTemplate([...sendTo, ...items]).popup({window});
   });

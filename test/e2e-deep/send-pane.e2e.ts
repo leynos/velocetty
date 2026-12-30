@@ -1,7 +1,7 @@
 /** @file Exercise a real right-click and native menu callback with three live Bash sessions. */
 import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
-import {_electron, type ElectronApplication, type Page} from 'playwright';
+import {_electron, type ElectronApplication, type ElementHandle, type Page} from 'playwright';
 import {expect, test} from 'playwright/test';
 import {createIsolatedE2EEnvironment, resolveLaunchConfig, waitForRendererReady} from '../e2e/electron-e2e-helpers';
 
@@ -127,3 +127,81 @@ for (const splitDestination of [false, true]) {
     });
   }
 }
+
+async function selectPaneText(source: ElementHandle<SVGElement | HTMLElement>) {
+  return source.evaluate((node) => {
+    const wrapper = node.closest('.term_wrapper') ?? node;
+    const descriptor = Object.entries(Object.getOwnPropertyDescriptors(wrapper)).find(([name]) =>
+      name.startsWith('__reactFiber$')
+    )?.[1];
+    type Fiber = {
+      stateNode?: {term?: {selectAll: () => void; getSelection: () => string}};
+      return?: Fiber | null;
+    };
+    // SAFETY: The React-owned descriptor holds the mounted host fibre.
+    let fiber: Fiber | undefined = descriptor?.value as Fiber | undefined;
+    for (let depth = 0; depth < 80 && fiber; depth += 1, fiber = fiber.return ?? undefined) {
+      const term = fiber.stateNode?.term;
+      if (!term) continue;
+      term.selectAll();
+      return term.getSelection();
+    }
+    throw new Error('Mounted xterm instance was not found');
+  });
+}
+
+async function installCopyMenuProbe(app: ElectronApplication) {
+  await app.evaluate(({BrowserWindow, clipboard, Menu}) => {
+    void clipboard.writeText('clipboard-sentinel');
+    Menu.prototype.popup = function () {
+      const copy = this.items.find((item) => item.role === 'copy' || item.label === 'Copy');
+      if (!copy) return;
+      const window = BrowserWindow.getFocusedWindow();
+      Reflect.apply(copy.click, copy, [copy, window]);
+    };
+  });
+}
+
+async function verifyInactivePaneCopy(app: ElectronApplication, page: Page) {
+  await waitForRendererReady(page, 15_000);
+  const source = await page.locator('.term_active .xterm').elementHandle();
+  if (!source) throw new Error('Missing source terminal');
+  await page.keyboard.type(String.raw`printf "SOURCE-PANE-COPY\n"`);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Control+Shift+D');
+  await expect(page.locator('.xterm')).toHaveCount(2);
+  await page.keyboard.type(String.raw`printf "SIBLING-PANE-COPY\n"`);
+  await page.keyboard.press('Enter');
+  const selected = await selectPaneText(source);
+  expect(selected).toContain('SOURCE-PANE-COPY');
+  expect(selected).not.toContain('SIBLING-PANE-COPY');
+  expect(await source.evaluate((node) => Boolean(node.closest('.term_active')))).toBe(false);
+  await installCopyMenuProbe(app);
+  await source.click({button: 'right'});
+  await expect.poll(() => app.evaluate(({clipboard}) => clipboard.readText())).toBe(selected);
+}
+
+test('Copy uses the selection from the inactive split pane that was right-clicked', async () => {
+  test.skip(process.platform !== 'linux', 'Uses Bash and an isolated Xvfb clipboard');
+  const profile = await createIsolatedE2EEnvironment();
+  try {
+    await profile.seedFile({
+      configDir: profile.velocettyConfigDir,
+      fileName: 'config.json5',
+      contents: JSON.stringify({
+        config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc'], copyOnSelect: false},
+        plugins: [],
+        localPlugins: []
+      })
+    });
+    const {pathToBinary, launchArgs} = resolveLaunchConfig();
+    const app = await _electron.launch({executablePath: pathToBinary, args: [...launchArgs], env: profile.env});
+    try {
+      await verifyInactivePaneCopy(app, await app.firstWindow());
+    } finally {
+      await app.close();
+    }
+  } finally {
+    await profile.cleanup();
+  }
+});
