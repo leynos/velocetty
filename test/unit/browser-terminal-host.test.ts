@@ -310,3 +310,59 @@ test('an exit listener cannot reopen a closing ID or leave it reserved after thr
   host.send(open);
   host.send(close);
 });
+
+test('a close from the first subscriber delivers opening rows before exit to a connected terminal', () => {
+  const host = replayHost();
+  const size = {cols: 80, rows: 24};
+  const events: string[] = [];
+  const unsubscribe = host.subscribe((event) => {
+    if (event.type === 'data') host.send({type: 'close', session: event.session});
+  });
+  const connection = connectSession(host, 'A', size, {
+    write(bytes, done) {
+      events.push(new TextDecoder().decode(bytes));
+      done();
+    },
+    disableInput() {
+      events.push('exit');
+    }
+  });
+  expect(events).toEqual([Array.from({length: 80}, (_, index) => `A-${index}`).join('\r\n'), 'exit']);
+  connection.close();
+  unsubscribe();
+  host.send({type: 'open', session: 'A', size});
+  host.send({type: 'close', session: 'A'});
+});
+
+test('input sent by an earlier listener stays behind the current data for every subscriber', () => {
+  const host = replayHost();
+  const received: string[] = [];
+  const unsubscribe = host.subscribe((event) => {
+    if (event.type !== 'data') return;
+    unsubscribe();
+    host.send({type: 'input', session: 'A', bytes: new TextEncoder().encode('second')});
+    host.send({type: 'close', session: 'A'});
+  });
+  host.subscribe((event) => received.push(event.type === 'exit' ? 'exit' : new TextDecoder().decode(event.bytes)));
+  host.send({type: 'open', session: 'A', size: {cols: 80, rows: 24}});
+  expect(received).toEqual([expect.stringContaining('A-79'), 'second', 'exit']);
+});
+
+test('a failed nested drain releases the closing ID and discards undelivered callbacks', () => {
+  const host = replayHost();
+  const session = 'A';
+  const open = {type: 'open', session, size: {cols: 80, rows: 24}} as const;
+  const stopClosing = host.subscribe(() => host.send({type: 'close', session}));
+  const stopFailing = host.subscribe(() => {
+    throw new Error('write failed');
+  });
+  const events: string[] = [];
+  host.subscribe((event) => events.push(event.type));
+
+  expect(() => host.send(open)).toThrow('write failed');
+  stopClosing();
+  stopFailing();
+  host.send(open);
+  host.send({type: 'close', session});
+  expect(events).toEqual(['data', 'exit']);
+});

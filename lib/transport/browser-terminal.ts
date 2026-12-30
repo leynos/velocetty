@@ -42,8 +42,11 @@ export type TerminalRequest =
  * Subscribe before `open`. The replay host activates the session and
  * synchronously sends its initial `data` event before `send(open)` returns. A
  * host that exits during open delivers any earlier data and then `exit` in
- * dispatch order, still within that call. Listener exceptions propagate from
- * the current `send`. If initial delivery fails, replay removes only the
+ * dispatch order, still within that call. A listener's input queues behind
+ * the current data. A nested close drains pending data for that session
+ * before exit, accepting credits and repeated closes during the drain.
+ * Listener exceptions propagate from the current `send`. If initial delivery
+ * fails, replay removes only the
  * generation opened by that request. A duplicate open leaves its owner intact.
  * `connectSession` handles `exit` by disabling input,
  * unsubscribing, then sending one `close` reentrantly.
