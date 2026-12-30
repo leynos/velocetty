@@ -82,6 +82,10 @@ async function enlargementControl(trial: TitleTrial, check: Calibration) {
   return enlarged;
 }
 
+function assertDisplayScale(dpr: number, {scaleFactor, zoom}: Display) {
+  if (Math.abs(dpr - scaleFactor * zoom) > 0.01) throw new Error('Inconsistent display scale and zoom');
+}
+
 // Repeated frames alone would accept a consistently blurred build.
 async function pinnedTitle({app, display, fixtureId}: TitleTrial) {
   if (display.scaleFactor !== 2) return;
@@ -96,6 +100,17 @@ async function pinnedTitle({app, display, fixtureId}: TitleTrial) {
   return decodeInApp(app, png);
 }
 
+const titleStyle = z.object({
+  size: z.literal('12px'),
+  font: z.string().includes('DejaVu Sans'),
+  ancestors: z.array(z.unknown()).length(0)
+});
+
+/** For example, a stable 13px label fails even without a pinned image at that scale. */
+export function assertTitleStyle(sample: Pick<Awaited<ReturnType<typeof geometry>>, 'font' | 'size' | 'ancestors'>) {
+  titleStyle.parse(sample);
+}
+
 /**
  * Compare the first inactive tab label with deliberate damage.
  * Example: titleCheck(trial) also checks a doubled reference when supplied.
@@ -104,9 +119,8 @@ export async function titleCheck(trial: TitleTrial) {
   const {app, page, save, display, fixtureId} = trial;
   const factor = display.scaleFactor;
   const sample = await geometry(page, tab);
-  if (!sample.font.includes('DejaVu Sans') || sample.ancestors.length > 0)
-    throw new Error(`Unexpected title style ${JSON.stringify(sample)}`);
-  if (Math.abs(sample.dpr - factor * display.zoom) > 0.01) throw new Error('Inconsistent display scale and zoom');
+  assertTitleStyle(sample);
+  assertDisplayScale(sample.dpr, display);
   // Fixed logical crop inside the first 900 × 600 tab avoids platform-dependent border rounding.
   const area = physicalCrop({x: 72, y: 48, width: 280, height: 28}, factor);
   const first = await snapshot(trial, 'tabs');

@@ -1,6 +1,6 @@
 /** @file Reconcile reported negative controls with independent archived pixels. */
 import {expect, test} from 'bun:test';
-import {auditZoom, auditEnlargement} from '../replay/hidpi/qualification/control-audit';
+import {auditZoom, auditEnlargement, auditTitle} from '../replay/hidpi/qualification/control-audit';
 
 const image = (shade: number) => ({width: 16, height: 28, data: Buffer.alloc(16 * 28 * 4, shade)});
 const reference = image(0);
@@ -29,4 +29,29 @@ test('a false enlargement count or an unchanged native frame fails the audit', a
     'differs'
   );
   await expect(auditEnlargement(async () => reference, report, pane)).rejects.toThrow('Invalid enlargement');
+});
+
+test('static deviations and dimensions must agree even without an enlarged image', async () => {
+  const read = async (name: string) => (name === 'app-2.png' ? control : reference);
+  const report = {physical: {width: 16, height: 28}, deviations: [0, 224], tolerance: 224, control: null};
+  await auditEnlargement(read, report, {});
+  await expect(auditEnlargement(read, {...report, deviations: [0, 0], tolerance: 0}, {})).rejects.toThrow('differs');
+  await expect(auditEnlargement(read, {...report, tolerance: 0}, {})).rejects.toThrow('differs');
+});
+
+test('the archived blur and enlargement must match the reported damage and edge strength', async () => {
+  const damaged = image(0);
+  for (let i = 0; i < damaged.data.length; i += 8) damaged.data[i] = 120;
+  const read = async (name: string) => (name === 'title.png' ? reference : damaged);
+  const blur = {changed: 224, strength: 120, accepted: false} as const;
+  const title = {blur, enlarged: blur, edges: [255, 255, 255], tolerance: 0};
+  await auditTitle(read, title);
+  await auditTitle(read, {...title, enlarged: null});
+  for (const file of ['blurred-title.png', 'enlarged-title.png']) {
+    await expect(auditTitle(async (name) => (name === file ? reference : read(name)), title)).rejects.toThrow(
+      'differs'
+    );
+  }
+  await expect(auditTitle(read, {...title, blur: {...blur, strength: 125}})).rejects.toThrow('differs');
+  await expect(auditTitle(read, {...title, enlarged: {...blur, changed: 1}})).rejects.toThrow('differs');
 });

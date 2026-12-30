@@ -70,7 +70,7 @@ export function verifyCells(state: unknown, expected: string) {
   if (!bytes.equals(grid)) throw new Error('Wrong delivered bytes');
 }
 
-const negative = z.object({changed: count, accepted: z.literal(false)});
+const negative = z.object({changed: count, strength: positive, accepted: z.literal(false)});
 export const chrome = z.object({
   scale: z.string().optional(),
   window: display,

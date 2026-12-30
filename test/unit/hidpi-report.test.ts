@@ -85,6 +85,13 @@ test('one window query and two pane queries supply the report without a live com
   expect(buildReport({...observations, textSurface: null}).control).toBeNull();
   const area = {left: 0, right: 20, top: 0, bottom: 10};
   const report = buildReport({...observations, textSurface: {area, changed: 7, mixed: 2, bands: [0, 0, 1, 1]}});
+  expect(report.scale).toEqual({
+    expected: {width: 800, height: 400},
+    viewport: {width: 800, height: 400},
+    measuredBacking: true,
+    deviceCell: {width: 10, height: 20},
+    imageNative: null
+  });
   expect(report.control).toEqual({changed: 7, rejected: false});
   expect(() => assertControlRejected(report)).toThrow('accepted a bitmap enlargement');
   const distinct = buildReport({...observations, textSurface: {area, changed: 7, mixed: 6, bands: [5, 5, 5, 0]}});

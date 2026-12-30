@@ -6,7 +6,7 @@ import path from 'node:path';
 import {checklist, expand, key, manifest, platforms, regressions, trial} from '../replay/hidpi/qualification/matrix';
 import {checkZoomSequence} from '../replay/hidpi/qualification/zoom-sequence';
 import {checkSize, limitations, terminal} from '../replay/hidpi/qualification/observation';
-import {fourPane} from '../replay/hidpi/qualification/workload';
+import {checkWorkload, fourPane} from '../replay/hidpi/qualification/workload';
 import {grid} from '../replay/hidpi/grid';
 import {digest} from '../replay/hidpi/raster';
 
@@ -167,6 +167,12 @@ test('four-pane recovery needs a full timeline, validated sentinels and bounded 
   save();
   const result = await fourPane(root.folder);
   expect(result.transitions).toBe(31);
+  expect(checkWorkload({...result, maxGapMs: 30_000}, [])).toEqual([]);
+  expect(checkWorkload({...result, contexts: 0}, [])).toEqual(['No live WebGL contexts sampled']);
+  expect(checkWorkload({...result, maxGapMs: 30_001}, [])).toEqual(['Sampling gap exceeded three intervals']);
+  const response = Bun.spawnSync([process.execPath, 'test/replay/hidpi/qualification/run.ts', 'workload', root.folder]);
+  expect(response.exitCode).toBe(0);
+  expect(JSON.parse(response.stdout.toString())).toEqual(result);
   const corrupted = [{...events[0], state: [{lines: ['PANE-0-missing']}, ...state.slice(1)]}, ...events.slice(1)];
   writeFileSync(path.join(root.folder, 'events.json'), JSON.stringify({backend: 'webgl', events: corrupted}));
   await expect(fourPane(root.folder)).rejects.toThrow('Missing pane sentinel');

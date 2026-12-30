@@ -124,3 +124,7 @@
 .headerHeader[data-shared-row] nav {
   -webkit-app-region: no-drag;
 }
+
+.headerHeader[data-shared-row]:not(:has(.headerWindowControls)) {
+  --controls-width: 0px;
+}

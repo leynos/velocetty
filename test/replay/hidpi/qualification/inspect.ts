@@ -3,7 +3,7 @@ import {readFile} from 'node:fs/promises';
 import path from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {z} from 'zod';
-import {auditEnlargement, auditZoom, withControlImages} from './control-audit';
+import {auditEnlargement, auditTitle, auditZoom, withControlImages} from './control-audit';
 import {digest} from '../raster';
 import {checkFixture, checkBackend, checkBacking, checkZoom, type ZoomStep} from './geometry';
 import type {Trial} from './matrix';
@@ -44,7 +44,8 @@ export async function inspectGrid(folder: string) {
     report.frames.map((hash, i) => verified(folder, {file: `app-${i}.png`, expected: hash}))
   );
   checkControl(report);
-  if (report.control) await withControlImages(folder, (load) => auditEnlargement(load, report, raw.pane));
+  const verifiedFrames = new Map(frames.map((bytes, index) => [`app-${index}.png`, bytes]));
+  await withControlImages(folder, (load) => auditEnlargement(load, report, raw.pane), verifiedFrames);
   return {report, app: {bytes: frames[0], ...report.physical}};
 }
 
@@ -66,11 +67,10 @@ async function checkHost(
 /** Example: inspectChrome(folder, 175) checks the raster and its deliberate blur. */
 export async function inspectChrome(folder: string, percent: number) {
   const {title, window, setup, scale} = chrome.parse(await read(folder, 'report.json'));
-  await verified(folder, {file: 'title.png', expected: title.sha256});
+  const bytes = await verified(folder, {file: 'title.png', expected: title.sha256});
   checkFixture(window.contentSize, [900, 600], percent);
   checkSize(window, title.physical, percent);
-  if (title.blur.changed <= title.tolerance) throw new Error('Accepted blurred chrome');
-  if (title.enlarged && title.enlarged.changed <= title.tolerance) throw new Error('Accepted enlarged chrome');
+  await withControlImages(folder, (load) => auditTitle(load, title), new Map([['title.png', bytes]]));
   return {
     setup,
     forced: scale !== undefined,

@@ -33,7 +33,8 @@ export function crop(frame: Pixels, box: Rectangle): Pixels {
 
 // Weight stronger changes more heavily. A soft gradient spreads the same contrast
 // across more neighbours, reducing this score. Compare only like-for-like text.
-function edgeStrength({width, height, data}: Pixels) {
+/** Example: edgeStrength(title) measures the contrast of an archived title crop. */
+export function edgeStrength({width, height, data}: Pixels) {
   let contrast = 0;
   let energy = 0;
   const sample = (a: number, b: number) => {
