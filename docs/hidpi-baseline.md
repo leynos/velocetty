@@ -7,6 +7,11 @@ a native-resolution terminal on the same display. Use this per-launch override
 for comparison. Close the previous instance first. No change to Windows
 scaling, WSLg configuration or terminal font size is needed.
 
+Each saved frame must show the alternating orange and cyan SIXEL blocks at the
+start of row ten. The probe samples both halves of each block away from
+interpolated edges, using the measured terminal position, row height and device
+pixel ratio. Matching colours elsewhere do not satisfy this check.
+
 ## Collect a trial
 
 Build the [Electron replay driver](baud-to-the-bone-baseline.md) with

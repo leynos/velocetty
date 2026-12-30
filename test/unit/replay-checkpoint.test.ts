@@ -45,14 +45,15 @@ test('checkpoint queries read cells and picture without writing input', async ()
   expect(result.contexts).toBe(1);
 });
 
-test('checkpoint command starts the injected writer before sampling', async () => {
+test('checkpoint command samples while the writer is still pending', async () => {
   const events: string[] = [];
   const page = {id: 'pane'};
-  const sample = await writeCheckpoint(
+  const pending = Promise.withResolvers<{bytes: number}>();
+  const sample = writeCheckpoint(
     page,
     async () => {
       events.push('write');
-      return {bytes: 12};
+      return pending.promise;
     },
     async (target, delivery, now) => {
       events.push('sample');
@@ -63,12 +64,14 @@ test('checkpoint command starts the injected writer before sampling', async () =
     () => 42
   );
   expect(events).toEqual(['write', 'sample']);
-  expect(sample).toEqual({bytes: 12});
+  pending.resolve({bytes: 12});
+  expect(await sample).toEqual({bytes: 12});
 });
 
-test('checkpoint delivery runs only command and sampling ports', async () => {
+test('checkpoint delivery enforces pacing after a paused fixture deadline', async () => {
   const events: string[] = [];
-  const point = visiblePorts.references.fixture.expectedCheckpoints[0];
+  const point = visiblePorts.references.fixture.expectedCheckpoints[1];
+  let sentMs = 4;
   const session = {
     page: z.custom<Parameters<typeof deliverCheckpoint>[0]['page']>(() => true).parse({}),
     home: '/unused',
@@ -79,7 +82,7 @@ test('checkpoint delivery runs only command and sampling ports', async () => {
       commands: {
         deliver: async () => {
           events.push('command');
-          return {requested: [], emitted: []};
+          return {requested: [], emitted: [{offset: 21, length: 3, atMs: 44, sentMs}]};
         },
         sampleDelivery: async (_page, pending) => {
           events.push('sample');
@@ -89,9 +92,12 @@ test('checkpoint delivery runs only command and sampling ports', async () => {
     }
   } satisfies Parameters<typeof deliverCheckpoint>[0];
 
-  await deliverCheckpoint(session, 0, point);
-
+  await deliverCheckpoint(session, 21, point);
   expect(events).toEqual(['command', 'sample']);
+  for (const invalid of [0, 30]) {
+    sentMs = invalid;
+    await expect(deliverCheckpoint(session, 21, point)).rejects.toThrow('Writer timing mismatch');
+  }
 });
 
 test('the delivery verifier checks the complete prefix after its state read', () => {

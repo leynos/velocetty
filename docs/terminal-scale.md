@@ -100,9 +100,11 @@ bun "$probe" "$OUT/dom" wayland dom
 
 SwiftShader exercises software WebGL. Omit that option for native GPU trials.
 For the legacy Canvas comparison use `canvas` with xterm.js 5.3.0. The probe
-rejects a different observed renderer. Use `x11` with `HIDPI_FORCE_SCALE=2` for
-a synthetic control. The `workspaceXterm` field identifies the harness
-dependency. Verify the packaged renderer bundle separately.
+checks the requested renderer at baseline and before saving each scale sample.
+The cycle summary identifies the observed renderer. Use `x11` with
+`HIDPI_FORCE_SCALE=2` for a synthetic control. The `workspaceXterm` field
+identifies the harness dependency. Verify the packaged renderer bundle
+separately.
 
 The driver first preserves the 800 × 400 baseline. It then makes room for
 scrollbar and font rounding at 900 × 450, selects the final sentinel, and

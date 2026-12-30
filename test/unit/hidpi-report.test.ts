@@ -4,6 +4,7 @@ import type {Page} from 'playwright';
 import type {ElectronWindowEvaluationPort} from '../replay/hidpi/display-query';
 import {inspectPane, inspectWindow, observeWayland} from '../replay/hidpi/display';
 import {captureFittedGrid, persistTrial, sampleFrames} from '../replay/hidpi/measure';
+import {inspectCyclePane} from '../replay/hidpi/turnover';
 import {configuration} from '../replay/hidpi/launch';
 import {grid} from '../replay/hidpi/grid';
 import {digest} from '../replay/hidpi/raster';
@@ -145,8 +146,7 @@ function persistenceTrial(
 
 function persistencePorts(
   app: Parameters<typeof persistTrial>[0]['app'],
-  referenceInfo: unknown,
-  referenceBytes: Buffer,
+  reference: {info: unknown; bytes: Buffer},
   events: string[],
   saved: Map<string, Buffer | string>
 ) {
@@ -158,7 +158,7 @@ function persistencePorts(
     },
     loadReference: async () => {
       events.push('load-reference');
-      return {info: referenceInfo, bytes: referenceBytes};
+      return reference;
     },
     requestHostCapture: async (receivedApp: Parameters<typeof persistTrial>[0]['app']) => {
       expect(receivedApp).toBe(app);
@@ -186,7 +186,7 @@ test('trial persistence writes observations before host capture and keeps the di
     frames: [referenceHash, referenceHash, referenceHash]
   };
   const saved = new Map<string, Buffer | string>();
-  const ports = persistencePorts(app, referenceInfo, referenceBytes, events, saved);
+  const ports = persistencePorts(app, {info: referenceInfo, bytes: referenceBytes}, events, saved);
   const config = configuration(['evidence', 'default', 'canvas'], {HIDPI_REFERENCE_1X: 'reference'});
   const fonts = [
     {familyName: 'DejaVu Sans Mono', postScriptName: 'DejaVuSansMono', isCustomFont: false, glyphCount: 12}
@@ -272,4 +272,14 @@ test('frame noise counts changed pixels in each independent sample against the f
   expect(sample.pictures).toEqual(pictures);
   expect(sample.hashes).toEqual(pictures.map((picture) => digest(picture)));
   expect(sample.deviations).toEqual([1, 2]);
+});
+
+test('a WebGL baseline cannot qualify a later DOM scale cycle', async () => {
+  const dom = {domRows: 20, grid: {rows: 20}, canvases: []};
+  const replies = [[{width: 800, height: 400}], {...dom, domRows: 0}, [], dom];
+  const page = asTestDouble<Page>({evaluate: async () => replies.shift()});
+  const baseline = await inspectPane(page);
+  expect(baseline.renderer).toBe('webgl');
+  await expect(inspectCyclePane({page, renderer: 'webgl'})).rejects.toThrow('Expected webgl, observed dom');
+  expect(replies).toEqual([]);
 });

@@ -36,19 +36,23 @@ async function captureFrame(app: ElectronApplication, page: Page) {
   return Buffer.from(encoded, 'base64');
 }
 
-async function frames(app: ElectronApplication, page: Page) {
+async function frames(app: ElectronApplication, page: Page, pane: Awaited<ReturnType<typeof inspectPane>>) {
   // The SIXEL layer may reach the compositor after the text parser callback.
   await waitForCondition(
     async () => {
       const png = await captureFrame(app, page);
-      return hasImageTile(await decodeInApp(app, png));
+      return hasImageTile(await decodeInApp(app, png), pane);
     },
     10_000,
     'Missing presented SIXEL tile'
   );
   return sampleFrames(
     () => captureFrame(app, page),
-    (png) => decodeInApp(app, png)
+    async (png) => {
+      const frame = await decodeInApp(app, png);
+      if (!hasImageTile(frame, pane)) throw new Error('SIXEL tile missing from captured frame');
+      return frame;
+    }
   );
 }
 
@@ -131,9 +135,9 @@ async function readTrial(
   protocol: ReturnType<typeof observeWayland>,
   lookup: Ports['lookup']
 ) {
-  const captures = await frames(app, page);
-  const gridState = await checkGrid(page);
   const pane = await inspectPane(page);
+  const captures = await frames(app, page, pane);
+  const gridState = await checkGrid(page);
   const window = await inspectWindow(electronWindowEvaluationPort(app), protocol, lookup);
   return {...captures, ...gridState, pane, window};
 }
@@ -213,7 +217,13 @@ export async function measure(app: ElectronApplication, home: string, config: Co
     const fonts = await mountMeasureAndRemoveFontSample(page);
     const report = await persistTrial({app, config, ports, trial, fonts});
     if (process.env.HIDPI_SCALE_CYCLE === '1') {
-      const cycle = await exerciseScale({app, page, save: ports.save, capture: () => captureFrame(app, page)});
+      const cycle = await exerciseScale({
+        app,
+        page,
+        renderer: config.renderer,
+        save: ports.save,
+        capture: () => captureFrame(app, page)
+      });
       await ports.save('scale-cycle.json', JSON.stringify(cycle, null, 2));
       if (!cycle.selectionPreserved) throw new Error('The selected sentinel changed during the scale cycle');
     }

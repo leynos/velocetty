@@ -12,7 +12,10 @@ import {assertGrid, geometry, grid} from './grid';
 import {changedPixels, digest} from './raster';
 import {measureScale, proveTurnover} from './scale';
 
+import type {Configuration} from './launch';
+
 type Trial = {
+  renderer: Configuration['renderer'];
   app: ElectronApplication;
   page: Page;
   capture: () => Promise<Buffer>;
@@ -161,9 +164,16 @@ async function staleGlyphs(trial: Trial, source: Buffer, reference: Awaited<Retu
   }
 }
 
+/** Example: a WebGL run must reject DOM fallback even on the first zoom sample. */
+export async function inspectCyclePane({page, renderer}: Pick<Trial, 'page' | 'renderer'>) {
+  const pane = await inspectPane(page);
+  if (pane.renderer !== renderer) throw new Error(`Expected ${renderer}, observed ${pane.renderer}`);
+  return pane;
+}
+
 async function sample(trial: Trial, step: number) {
   const {app, page, save} = trial;
-  const pane = await inspectPane(page);
+  const pane = await inspectCyclePane(trial);
   const state = await semantics(page);
   const telemetry = await page.evaluate(() => {
     const {term, frames} = globalThis.__baudProbe;
@@ -202,7 +212,6 @@ export async function exerciseScale(trial: Trial) {
   for (const [step, zoom] of [normal / 1.2, normal, normal / 1.2, normal].entries()) {
     await zoomTo(trial, zoom);
     const current = await sample(trial, step + 1);
-    assert.equal(current.pane.renderer, initial.pane.renderer);
     assert.deepEqual(current.pane.font, initial.pane.font);
     assert.deepEqual(current.state, initial.state);
     assert.ok(Math.abs(current.runtime.zoom - zoom) < 0.001, 'Incorrect zoom');
@@ -226,6 +235,7 @@ export async function exerciseScale(trial: Trial) {
   );
   return {
     control,
+    renderer: initial.pane.renderer,
     selectionPreserved,
     steps: [initial, ...results].map(({measured, hash, telemetry}) => ({measured, hash, telemetry}))
   };
