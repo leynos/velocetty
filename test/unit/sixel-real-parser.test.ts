@@ -8,13 +8,14 @@ type ParserObservation = Readonly<{
   loadStatus: string;
   beforeInvalid: {x: number; y: number};
   afterInvalid: {x: number; y: number};
+  afterText: {x: number; y: number};
   paintsAfterInvalid: number;
   paintsAfterNormal: number;
   diagnostics: ReadonlyArray<SixelDiagnostic>;
 }>;
 
-for (const mode of ['production', 'reduced'] as const) {
-  test(`a bounded Sixel keeps images available under ${mode} limits`, () => {
+for (const mode of ['production', 'reduced', 'production-over-limit'] as const) {
+  test(`a bounded Sixel keeps images available (${mode})`, () => {
     const probePath = path.resolve(import.meta.dir, '../testUtils/sixel-real-parser-probe.ts');
     const child = spawnSync(process.execPath, [probePath, mode], {
       cwd: process.cwd(),
@@ -29,18 +30,18 @@ for (const mode of ['production', 'reduced'] as const) {
     const observation = JSON.parse(child.stdout.trim()) as ParserObservation;
 
     expect(observation.loadStatus).toBe('loaded');
-    expect(observation.afterInvalid.y).toBe(observation.beforeInvalid.y);
-    expect(observation.afterInvalid.x).toBe(observation.beforeInvalid.x + 1);
+    expect(observation.afterInvalid).toEqual(observation.beforeInvalid);
+    expect(observation.afterText).toEqual({x: observation.beforeInvalid.x + 1, y: observation.beforeInvalid.y});
     expect(observation.paintsAfterInvalid).toBe(1);
     expect(observation.paintsAfterNormal).toBe(2);
     expect(observation.diagnostics).toEqual([
       {
         category: 'empty-or-oversized-raster',
-        axisLimit: mode === 'production' ? 4096 : 8,
+        axisLimit: mode === 'reduced' ? 8 : 4096,
         width: 0,
-        height: 33,
+        height: mode === 'production-over-limit' ? 4097 : 33,
         widthRejected: true,
-        heightRejected: mode === 'reduced',
+        heightRejected: mode !== 'production',
         pixelBudgetRejected: false
       }
     ]);

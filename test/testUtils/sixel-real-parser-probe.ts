@@ -12,6 +12,8 @@ function probeOptions(diagnostics: SixelDiagnostic[]) {
   return {report};
 }
 
+const height = process.argv[2] === 'production-over-limit' ? 4097 : 33;
+
 async function runProbe() {
   const cleanup = await setupHappyDom();
   const diagnostics: SixelDiagnostic[] = [];
@@ -45,8 +47,10 @@ async function runProbe() {
     if (paintedImageCount !== 1) throw new Error('The small real Sixel fixture did not reach canvas painting');
 
     const beforeInvalid = {x: terminal.buffer.active.cursorX, y: terminal.buffer.active.cursorY};
-    await write(terminal, '\x1BPq"1;1;0;33-\x1B\\X');
+    await write(terminal, `\x1BPq"1;1;0;${height}-\x1B\\`);
     const afterInvalid = {x: terminal.buffer.active.cursorX, y: terminal.buffer.active.cursorY};
+    await write(terminal, 'X');
+    const afterText = {x: terminal.buffer.active.cursorX, y: terminal.buffer.active.cursorY};
     const paintsAfterInvalid = paintedImageCount;
 
     await write(terminal, `${smallImage}B`);
@@ -54,6 +58,7 @@ async function runProbe() {
       loadStatus: loadResult.status,
       beforeInvalid,
       afterInvalid,
+      afterText,
       paintsAfterInvalid,
       paintsAfterNormal: paintedImageCount,
       diagnostics
