@@ -66,8 +66,6 @@ const pointerUp = (event: ReactPointerEvent<HTMLButtonElement>, context: Pointer
       x: event.clientX,
       y: event.clientY
     });
-  // Only a completed pointer sequence can synthesize a click after a drag.
-  if (current) context.suppressedClickUid.current = candidate.sourceUid;
   if (current && target) context.onMoveTab(current.sourceUid, target.uid, target.position);
   context.cancel();
 };

@@ -1,6 +1,6 @@
 /** @file Bundled vertical-tab fork, rendered through the host's Tabs props. */
 import type {MouseEvent, RefObject} from 'react';
-import {useEffect, useRef, useState} from 'react';
+import {forwardRef, useImperativeHandle, useEffect, useRef, useState} from 'react';
 
 import type {ITab, TabProps, TabsProps} from '../../../typings/hyper';
 import {decorate, getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
@@ -57,8 +57,9 @@ const RailSelect = ({
     aria-keyshortcuts={tab.tabType === 'settings' ? undefined : 'Alt+Shift+ArrowUp Alt+Shift+ArrowDown'}
     data-rail-select-uid={tab.uid}
     title={decorated.text}
-    onClick={() => {
-      if (reorder.shouldSelect(tab.uid)) decorated.onSelect();
+    onClick={(event) => {
+      if (event.detail === 0 || reorder.shouldSelect(tab.uid)) decorated.onSelect();
+      else event.stopPropagation();
     }}
     onAuxClick={(event) => handleMiddleClick(event, decorated.onClose)}
     onPointerDown={tab.tabType === 'settings' ? undefined : (event) => reorder.onPointerDown(event, tab.uid)}
@@ -98,9 +99,15 @@ const RailRow = ({tab, index, parentProps, activeRow, reorder, drag}: RailRowPro
   );
 };
 
-const RowControl = ({tab, index, parentProps, activeRow, reorder, drag, ...decorated}: RailRowProps & TabProps) => {
+const RowControl = forwardRef<HTMLLIElement, RailRowProps & TabProps>(function RowControl(
+  {tab, index, parentProps, activeRow, reorder, drag, ...decorated},
+  ref
+) {
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: child buttons forward keyboard clicks to plug-ins.
     <li
+      ref={ref}
+      onClick={decorated.onClick}
       data-terminal-tab-uid={tab.tabType === 'settings' ? undefined : tab.uid}
       className={styles.row}
       data-rail-active={decorated.isActive ? '' : undefined}
@@ -116,13 +123,21 @@ const RowControl = ({tab, index, parentProps, activeRow, reorder, drag, ...decor
         reorder={reorder}
         decorated={decorated}
       />
-      <button type="button" className={styles.close} aria-label={`Close ${decorated.text}`} onClick={decorated.onClose}>
+      <button
+        type="button"
+        className={styles.close}
+        aria-label={`Close ${decorated.text}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          decorated.onClose();
+        }}
+      >
         ×
       </button>
       {decorated.customChildren}
     </li>
   );
-};
+});
 
 const DecoratedRow = decorate(RowControl, 'Tab', {cacheKey: 'VerticalTab'});
 
@@ -132,48 +147,55 @@ const DecoratedRow = decorate(RowControl, 'Tab', {cacheKey: 'VerticalTab'});
  * @example
  * <VerticalTabsRail {...tabsProps} onMoveTab={moveRootTab} /> // one rail
  */
-export function VerticalTabsRail(props: TabsProps & {onMoveTab: MoveRootTab}) {
-  const activeUid = props.tabs.find((tab) => tab.isActive)?.uid;
-  const activeRow = useRef<HTMLButtonElement | null>(null);
-  const [, setDecorationVersion] = useState(0);
-  const reorder = useRailReorder(props.tabs, props.onMoveTab);
+export const VerticalTabsRail = forwardRef<HTMLElement, TabsProps & {onMoveTab: MoveRootTab}>(
+  function VerticalTabsRail(props, ref) {
+    const activeUid = props.tabs.find((tab) => tab.isActive)?.uid;
+    const activeRow = useRef<HTMLButtonElement | null>(null);
+    const [, setDecorationVersion] = useState(0);
+    const reorder = useRailReorder(props.tabs, props.onMoveTab);
 
-  useEffect(() => subscribeTabDecorationUpdates(() => setDecorationVersion((version) => version + 1)), []);
-  useEffect(() => {
-    // Chromium can return a promise here. React reserves the effect result for cleanup.
-    activeRow.current?.scrollIntoView({block: 'nearest'});
-  }, [activeUid]);
+    useImperativeHandle(ref, () => {
+      if (!reorder.railRef.current) throw new Error('Expected the mounted tab rail');
+      return reorder.railRef.current;
+    }, [reorder.railRef]);
 
-  return (
-    <nav
-      ref={reorder.railRef}
-      className={styles.rail}
-      aria-label="Tabs"
-      data-velocetty-vertical-tabs=""
-      style={{backgroundColor: props.backgroundColor, borderColor: props.borderColor}}
-      onDoubleClick={(event) => event.stopPropagation()}
-    >
-      {props.customChildrenBefore}
-      <ul ref={reorder.rowsRef} className={styles.rows}>
-        {props.tabs.map((tab, index) => (
-          <RailRow
-            key={tab.uid}
-            tab={tab}
-            index={index}
-            parentProps={props}
-            activeRow={activeRow}
-            reorder={reorder}
-            drag={reorder.drag}
-          />
-        ))}
-      </ul>
-      {props.customChildren}
-      <output className={styles.announcement} aria-live="polite">
-        {reorder.announcement}
-      </output>
-      <div className={styles.newTab}>
-        <NewTabButton {...props} tabsVisible />
-      </div>
-    </nav>
-  );
-}
+    useEffect(() => subscribeTabDecorationUpdates(() => setDecorationVersion((version) => version + 1)), []);
+    useEffect(() => {
+      // Chromium can return a promise here. React reserves the effect result for cleanup.
+      activeRow.current?.scrollIntoView({block: 'nearest'});
+    }, [activeUid]);
+
+    return (
+      <nav
+        ref={reorder.railRef}
+        className={styles.rail}
+        aria-label="Tabs"
+        data-velocetty-vertical-tabs=""
+        style={{backgroundColor: props.backgroundColor, borderColor: props.borderColor}}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        {props.customChildrenBefore}
+        <ul ref={reorder.rowsRef} className={styles.rows}>
+          {props.tabs.map((tab, index) => (
+            <RailRow
+              key={tab.uid}
+              tab={tab}
+              index={index}
+              parentProps={props}
+              activeRow={activeRow}
+              reorder={reorder}
+              drag={reorder.drag}
+            />
+          ))}
+        </ul>
+        {props.customChildren}
+        <output className={styles.announcement} aria-live="polite">
+          {reorder.announcement}
+        </output>
+        <div className={styles.newTab}>
+          <NewTabButton {...props} tabsVisible />
+        </div>
+      </nav>
+    );
+  }
+);

@@ -15,7 +15,7 @@ const splitShortcut = isMac ? 'Meta+D' : 'Control+Shift+D';
 const settingsShortcut = isMac ? 'Meta+,' : 'Control+,';
 
 const configText = (verticalTabs: boolean, backgroundColor = '#000000') =>
-  `{config: {verticalTabs: ${verticalTabs}, backgroundColor: '${backgroundColor}', disableAutoUpdates: true}, plugins: [], localPlugins: []}`;
+  `{config: {verticalTabs: ${verticalTabs}, backgroundColor: '${backgroundColor}', disableAutoUpdates: true}, plugins: [], localPlugins: ['rail-observer']}`;
 
 const launch = async (environment: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>) => {
   const {pathToBinary, launchArgs} = resolveLaunchConfig();
@@ -79,6 +79,7 @@ const assertActiveRowVisible = async (page: Page) => {
 
 const exerciseTabsAndOverflow = async (page: Page) => {
   const rail = await assertSingleRail(page);
+  await rail.locator('li[data-observed-row="true"]').first().waitFor({state: 'visible', timeout: 5000});
   await page.keyboard.press(newTabShortcut);
   await rail.locator('li').nth(1).waitFor({state: 'visible', timeout: 10_000});
   expect(await rail.locator('li').count()).toBe(2);
@@ -155,6 +156,18 @@ const exerciseLiveToggle = async (app: ElectronApplication, page: Page, configPa
 
 const runPackagedSmoke = async () => {
   const environment = await createIsolatedE2EEnvironment();
+  // The decorator exposes its inner node through onDecorated, not the outer class ref.
+  await Bun.write(
+    path.join(environment.velocettyConfigDir, 'plugins', 'local', 'rail-observer', 'index.js'),
+    `
+    exports.getTabProps = (_tab, _parent, props) => ({
+      ...props,
+      onDecorated(element) {
+        if (element instanceof HTMLLIElement) element.dataset.observedRow = 'true';
+      }
+    });
+  `
+  );
   const configPath = await environment.seedFile({
     configDir: environment.velocettyConfigDir,
     fileName: 'config.json5',

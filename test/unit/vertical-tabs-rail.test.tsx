@@ -12,6 +12,8 @@ import {registerPluginsModuleMocks} from '../testUtils/plugins-mock';
 import {waitFor} from '../testUtils/wait-for';
 
 let cleanupHappyDom: (() => void) | null = null;
+const railElement = React.createRef<HTMLElement>();
+const rowClicked = mock(() => {});
 let badgeText = '!';
 let decorationListener: (() => void) | null = null;
 let Rail: typeof import('../../lib/bundled-plugins/velocetty-vertical-tabs/rail').VerticalTabsRail;
@@ -46,6 +48,7 @@ const propsFor = (tabs: ITab[]): TabsProps => ({
 beforeEach(async () => {
   cleanupHappyDom = await setupHappyDom();
   badgeText = '!';
+  rowClicked.mockClear();
   onChange.mockClear();
   onClose.mockClear();
   onMoveTab.mockClear();
@@ -55,6 +58,7 @@ beforeEach(async () => {
   registerPluginsModuleMocks({
     getTabProps: (source, _parent, props) => ({
       ...props,
+      onClick: rowClicked,
       tabDecoration: {badges: [{text: badgeText, tooltip: 'Alert'}]},
       tabIndex: source.tabIndex
     }),
@@ -87,7 +91,7 @@ const mount = async (tabs: ITab[]) => {
   const root = createRoot(container);
   const render = async (nextTabs: ITab[]) => {
     await act(async () => {
-      flushSync(() => root.render(<Rail {...propsFor(nextTabs)} onMoveTab={onMoveTab} />));
+      flushSync(() => root.render(<Rail {...propsFor(nextTabs)} onMoveTab={onMoveTab} ref={railElement} />));
       await waitFor(0);
     });
   };
@@ -145,6 +149,7 @@ test('selects by uid, closes by middle click, and navigates by arrow key', async
     if (!close) throw new Error('Close tab control missing');
     await dispatch(close, new globalThis.window.MouseEvent('click', {bubbles: true}));
     expect(onClose).toHaveBeenCalledTimes(2);
+    expect(rowClicked).toHaveBeenCalledTimes(1);
   } finally {
     await view.unmount();
   }
@@ -249,13 +254,15 @@ test('successive Down presses move keyboard focus with the selection', async () 
       );
       expect(document.activeElement === buttons[index]).toBe(true);
     }
-    expect(onChange.mock.calls).toEqual([['b'], ['c']]);
+    await dispatch(buttons[2], new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'ArrowUp'}));
+    expect(document.activeElement === buttons[1]).toBe(true);
+    expect(onChange.mock.calls).toEqual([['b'], ['c'], ['b']]);
   } finally {
     await view.unmount();
   }
 });
 
-for (const kind of ['mouse', 'touch'] as const) {
+for (const kind of ['mouse', 'touch', 'escape'] as const) {
   test(`${kind} cancellation preserves the next keyboard activation`, async () => {
     const view = await mount([tab('a', 'A', true), tab('b', 'B')]);
     try {
@@ -268,15 +275,23 @@ for (const kind of ['mouse', 'touch'] as const) {
         new globalThis.window.PointerEvent(type, {
           bubbles: true,
           pointerId: 1,
-          pointerType: kind,
+          pointerType: kind === 'escape' ? 'mouse' : kind,
           isPrimary: true,
           button: 0,
           clientY
         });
       await dispatch(button, pointer('pointerdown', 10));
       await dispatch(button, pointer('pointermove', 30));
-      expect(capture).toHaveBeenCalledTimes(kind === 'mouse' ? 1 : 0);
-      await dispatch(button, pointer('pointercancel', 30));
+      expect(capture).toHaveBeenCalledTimes(kind === 'touch' ? 0 : 1);
+      if (kind === 'escape') {
+        await dispatch(button, new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'Escape'}));
+        await dispatch(button, pointer('pointerup', 30));
+        await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true, detail: 1}));
+        expect(onChange).not.toHaveBeenCalled();
+        expect(rowClicked).not.toHaveBeenCalled();
+      } else {
+        await dispatch(button, pointer('pointercancel', 30));
+      }
       await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true, detail: 0}));
       expect(onChange).toHaveBeenCalledWith('b');
       expect(onMoveTab).not.toHaveBeenCalled();
@@ -285,3 +300,16 @@ for (const kind of ['mouse', 'touch'] as const) {
     }
   });
 }
+test('the rail forwards its ref and bubbles selection clicks', async () => {
+  const view = await mount([tab('a', 'A', true)]);
+  try {
+    const button = view.container.querySelector('li button');
+    if (!button) throw new Error('Expected a selectable row');
+    await dispatch(button, new globalThis.window.MouseEvent('click', {bubbles: true}));
+    expect(rowClicked).toHaveBeenCalledTimes(1);
+    expect(railElement.current === view.container.querySelector('nav')).toBe(true);
+  } finally {
+    await view.unmount();
+  }
+  expect(railElement.current).toBeNull();
+});
