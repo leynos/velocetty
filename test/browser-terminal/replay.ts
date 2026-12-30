@@ -12,21 +12,30 @@ export function replayHost(): BrowserTerminalHost {
   // synchronous request updates session state before its listeners run.
   type Generation = {available: number};
   const sessions = new Map<string, Generation>();
+  const closing = new Set<string>();
   const listeners = new Set<(event: HostEvent) => void>();
-  function output(session: string, bytes: Uint8Array) {
+  function publish(event: HostEvent) {
+    for (const receive of listeners) receive({...event});
+  }
+  function activeSession(session: string) {
     const current = sessions.get(session);
+    if (!current) throw new Error('Unknown session');
+    return current;
+  }
+  function output(session: string, current: Generation, bytes: Uint8Array) {
     if (bytes.length === 0) return;
-    if (!current || bytes.length > current.available) throw new Error('Outside replay credit');
+    if (bytes.length > current.available) throw new Error('Outside replay credit');
     current.available -= bytes.length;
-    for (const receive of listeners) receive({type: 'data', session, bytes});
+    publish({type: 'data', session, bytes});
   }
   function open(session: string) {
-    if (sessions.has(session) || sessions.size >= 2) throw new Error('Invalid replay session');
+    const reserved = closing.has(session) || sessions.has(session);
+    if (reserved || sessions.size >= 2) throw new Error('Invalid replay session');
     const generation = {available: windowBytes};
     sessions.set(session, generation);
     try {
       const rows = Array.from({length: 80}, (_, i) => session + '-' + i);
-      output(session, encoder.encode(rows.join('\r\n')));
+      output(session, generation, encoder.encode(rows.join('\r\n')));
     } catch (error) {
       // A listener may have closed and reopened the same ID before throwing.
       if (sessions.get(session) === generation) sessions.delete(session);
@@ -39,17 +48,26 @@ export function replayHost(): BrowserTerminalHost {
     if (next > windowBytes) throw new Error('Excess credit');
     current.available = next;
   }
+  function close(session: string) {
+    if (closing.has(session)) return;
+    if (!sessions.delete(session)) throw new Error('Unknown session');
+    // A connected terminal acknowledges exit with a synchronous close.
+    closing.add(session);
+    try {
+      publish({type: 'exit', session, code: 0});
+    } finally {
+      closing.delete(session);
+    }
+  }
   function send(request: TerminalRequest) {
     const {session} = request;
     checkSize(request);
     if (request.type === 'open') return open(session);
-    const balance = sessions.get(session);
-    if (balance === undefined) throw new Error('Unknown session');
-    if (request.type === 'input') return output(session, request.bytes);
+    if (request.type === 'close') return close(session);
+    const balance = activeSession(session);
+    if (request.type === 'input') return output(session, balance, request.bytes);
     if (request.type === 'credit') return credit(balance, request.bytes);
-    if (request.type === 'resize') return;
-    sessions.delete(session);
-    for (const receive of listeners) receive({type: 'exit', session, code: 0});
+    // A valid resize only affects the terminal's local row layout.
   }
   return {
     send,

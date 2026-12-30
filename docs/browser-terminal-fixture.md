@@ -31,8 +31,8 @@ opening a session. `send` returns `void`; the replay host reports a rejected
 request by throwing `Error`. It rejects these cases:
 
 - `open`: `Invalid terminal size` for non-positive, fractional, non-finite or
-  unsafe dimensions; `Invalid replay session` for a duplicate session or when
-  two sessions are already open.
+  unsafe dimensions; `Invalid replay session` for an open or closing session
+  ID, or when two sessions are already open.
 - `resize`: `Invalid terminal size` for invalid dimensions; `Unknown session`
   when the session is not open.
 - `input`: `Unknown session` when the session is not open;
@@ -41,7 +41,9 @@ request by throwing `Error`. It rejects these cases:
 - `credit`: `Unknown session`; `Invalid credit` for a non-positive or unsafe
   byte count; `Excess credit` when the byte count would raise its allowance
   above 65,536.
-- `close`: `Unknown session` when the session is not open.
+- `close`: `Unknown session` when the session is not open, except during
+  synchronous `exit` delivery for that ID. The host accepts the cleanup close
+  without emitting another exit and releases the ID once delivery ends.
 
 For a known session, empty input and output arrays do nothing: they emit no
 event, schedule no terminal write and return no credit. Each open starts with
