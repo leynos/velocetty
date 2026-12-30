@@ -1246,6 +1246,60 @@ a fresh, unquoted argument position. They cannot establish the editing context
 of a live prompt. The Windows conversion test uses an injected converter.
 Native Windows shell execution remains unverified.
 
+## Clipboard file paste
+
+The terminal queues intercepted pastes and quick-edit pastes in order.
+`readPastePayload({readFileArguments})` asks the main process for a single
+checked payload. `lib/utils/paste.ts` now only selects platforms for native
+file-list interception. Formatting has moved out of the renderer.
+
+`ClipboardIpcCommands` in `shared/src/types/clipboard.ts` declares
+`clipboard.readFileArguments(uid)`. The branded session ID selects a session in
+the sending window. `resolveFileArguments` checks the same session and window
+after the asynchronous read and obtains a shell target then. On Linux it looks
+up the foreground executable. On other Unix hosts it uses the PTY process; on
+Windows it uses an unverified ConPTY target, so nested-shell detection is
+unavailable there. `quoteShellPaths` in `app/utils/clipboard-arguments.ts`
+quotes every file in order or refuses the entire list. Logs contain a reason
+and a normalized shell name only.
+
+Electron 45.2.1 enumerates clipboard types before retrieving payloads.
+`readClipboardSnapshot` compares the advertised types before, between and after
+two reads of the selected content. Both readings must agree on the ordered
+paths or plain text. The reader refuses a detected change or a failed read. It
+never retries a failed file read as plain text.
+
+A URI list containing only valid non-file URLs uses its `text/plain` value when
+Electron exposes that list intact. A mixed file and non-file list, or a
+malformed list, is refused as a whole. On Linux, Electron projects native URI
+lists to file paths before exposing them to this reader. We accept a non-empty
+projected list and refuse an empty one, without falling back to plain text.
+This preserves file-manager Quick Edit paste but cannot detect entries Electron
+omitted, so partial native lists remain possible. Ordinary Linux paste uses the
+browser text path. Native-list fidelity is tracked in
+[issue #510](https://github.com/leynos/velocetty/issues/510).
+
+These checks cannot prove that the clipboard stayed unchanged. For example, a
+change and reversal between observations can go undetected. The public
+[Electron clipboard API](https://github.com/electron/electron/blob/v45.2.1/docs/api/clipboard.md)
+offers no generation counter or atomic read. A stronger guarantee would
+require platform support.
+
+The resolver distinguishes files, plain text, no data and refusal. Only the IPC
+adapter logs a refusal. It maps empty text and missing data to null, refusal to
+the empty string and all other results to the checked text. Neither a null nor
+an empty reply triggers another read.
+
+Run `bun test --isolate test/unit/clipboard-*.test.ts` for the adapter,
+resolver and contract tests. After building the app on Linux with PowerShell
+and Xvfb installed, run
+`RUN_E2E=1 bun test test/e2e/clipboard-paste.e2e.test.ts`. The private X server
+isolates the clipboard. The shell fixture checks literal arguments in Bash and
+PowerShell. The UI fixture right-clicks a terminal with quick edit enabled and
+waits for the PTY echo before submitting the command. It checks the resulting
+arguments on disk. This exercises Linux quick edit. Native file-list
+interception still needs verification on Windows and macOS.
+
 ## Terminal output during hide and restore
 
 [ADR 011](adrs/adr-0011-pty-output-restore.md) explains the recovery policy.

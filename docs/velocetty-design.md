@@ -216,7 +216,7 @@ explicit extension points.
 
 
 
-### Dropped file paths
+### Dropped and copied file paths
 
 The renderer selects the active session. The main process resolves its shell
 immediately before writing a dropped path. Unknown shell syntax and ambiguous
@@ -232,6 +232,15 @@ invalid UTF-8 with a replacement character. Convert the original URL only once
 so literal percent escapes survive. The
 [URL drop contract](developers-guide.md#dropped-web-and-file-urls) records
 navigation behaviour and the fresh-argument limitation.
+
+Copied file lists follow the same session-bound rule on platforms that
+intercept native file paste. The renderer calls `clipboard.readFileArguments`
+with the destination session ID. After reading the clipboard, the main process
+checks that the window is live and the session is unchanged, then quotes the
+paths for its foreground shell. A refused list inserts nothing. A file list
+never falls back to plain text. The
+[clipboard file paste guide](developers-guide.md#clipboard-file-paste)
+describes the policy, observation limits and tests.
 
 ## Proposed target architecture
 

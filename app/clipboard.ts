@@ -1,11 +1,13 @@
 /** @file Registers privileged clipboard commands used by the renderer. */
-import {clipboard, ipcMain as _ipcMain} from 'electron';
+import {BrowserWindow, clipboard, ipcMain as _ipcMain} from 'electron';
 import type {ClipboardItem} from 'electron';
 
 import type {IpcMainWithCommands} from '@shared/types/common';
+import {resolveFileArguments, type ClipboardReport} from './utils/clipboard-arguments';
 import {isString} from './utils/runtime-guards';
+import {linuxForeground} from './utils/linux-foreground';
 
-import {readClipboardFilePaths} from './utils/clipboard-paths';
+import {readClipboardFilePaths, readClipboardSnapshot} from './utils/clipboard-paths';
 import type {ClipboardItemPort, ClipboardPort, ClipboardPayload} from './utils/clipboard-paths';
 
 // SAFETY: `IpcMain` gained the channel-typed `handle` overload used here; the
@@ -51,6 +53,8 @@ const clipboardPort: ClipboardPort = {
     )
 };
 
+const report: ClipboardReport = (reason, shell) => console.warn('[Clipboard] Refused file paste', {reason, shell});
+
 /**
  * Registers clipboard IPC handlers.
  *
@@ -61,7 +65,37 @@ const clipboardPort: ClipboardPort = {
  * - `registerClipboardIpcHandlers()` makes `transport.invoke('clipboard.readFilePaths')`
  *   available to every renderer.
  */
-export const registerClipboardIpcHandlers = () => {
+export const registerClipboardIpcHandlers = (
+  platform = process.platform,
+  foregroundExecutable: (pid: number) => string = linuxForeground
+) => {
+  ipcMain.handle('clipboard.readFileArguments', async (event, uid) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    if (!window) {
+      report('missing-window', 'unknown');
+      return '';
+    }
+    if (!isString(uid) || uid.length === 0) {
+      report('invalid-uid', 'unknown');
+      return '';
+    }
+    const result = await resolveFileArguments(
+      {
+        platform,
+        foregroundExecutable,
+        sessionFor: (id) => window.sessions.get(id),
+        isLive: () => !window.isDestroyed(),
+        read: () => readClipboardSnapshot(clipboardPort)
+      },
+      uid
+    );
+    if (result.kind === 'refused') {
+      report(result.reason, result.shell);
+      return '';
+    }
+    if (result.kind === 'none') return null;
+    return result.text.length === 0 ? null : result.text;
+  });
   ipcMain.handle('clipboard.readFilePaths', () => readClipboardFilePaths(clipboardPort));
   ipcMain.handle('clipboard.readText', () => clipboard.readText());
   ipcMain.handle('clipboard.writeText', (_event, text) => clipboard.writeText(text));

@@ -4,8 +4,7 @@
  * Invariants:
  * - Inactive terminals and paste events outside the terminal wrapper must be
  *   left to the native handler untouched.
- * - An intercepted paste always consumes the file-list command first and falls
- *   back to the text command, so the renderer never needs its own clipboard.
+ * - An intercepted paste consumes one checked clipboard snapshot.
  *
  * Cross-links:
  * - Component: `lib/components/term.tsx`
@@ -16,11 +15,11 @@ import {describe, expect, mock, spyOn, test} from 'bun:test';
 import {withTermTestHarness} from '../testUtils/term-harness';
 
 type PasteCapableTerm = {
-  props: {isTermActive: boolean};
+  props: {isTermActive: boolean; uid: string};
   term: {paste: (data: string) => void};
   termWrapperRef: HTMLElement | null;
   onWindowPaste: (e: Event) => void;
-  pastePlatform: () => string;
+
   shouldInterceptFilePaste: () => boolean;
 };
 
@@ -33,7 +32,7 @@ const createPasteEvent = (target: EventTarget) => {
 /**
  * Builds a mounted terminal wrapper plus a Term instance wired to it.
  *
- * `shouldInterceptFilePaste` and `pastePlatform` are overridden per instance
+ * `shouldInterceptFilePaste` is overridden per instance
  * rather than mocked at module level: the module registry is process-wide and
  * shared with concurrently running suites, and a quoting assertion must not
  * change meaning on the host that runs it.
@@ -44,10 +43,10 @@ const buildPasteHarness = (termInstance: PasteCapableTerm, isTermActive: boolean
   termWrapperRef.append(terminal);
   document.body.append(termWrapperRef);
 
-  termInstance.props = {isTermActive};
+  termInstance.props = {isTermActive, uid: 'uid-paste'};
   termInstance.termWrapperRef = termWrapperRef;
   termInstance.shouldInterceptFilePaste = () => true;
-  termInstance.pastePlatform = () => 'darwin';
+
   const term = {paste: mock((_data: string) => {})};
   termInstance.term = term;
   return {term, termInstance, terminal, termWrapperRef};
@@ -90,7 +89,7 @@ describe('Term clipboard paste routing', () => {
       const termInstance = createTermInstance<PasteCapableTerm>('uid-paste');
       const {term, terminal} = buildPasteHarness(termInstance, true);
       transportMock.invoke.mockImplementation(async (channel: string) =>
-        channel === 'clipboard.readFilePaths' ? [] : 'plain text'
+        channel === 'clipboard.readFileArguments' ? 'plain text' : 'unused'
       );
       const event = createPasteEvent(terminal);
 
@@ -98,8 +97,8 @@ describe('Term clipboard paste routing', () => {
       await flushClipboardReads();
 
       expect(event.defaultPrevented).toBe(true);
-      expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readFilePaths');
-      expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readText');
+      expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readFileArguments', 'uid-paste');
+      expect(transportMock.invoke).not.toHaveBeenCalledWith('clipboard.readText');
       expect(term.paste).toHaveBeenCalledWith('plain text');
     }));
 
@@ -108,7 +107,7 @@ describe('Term clipboard paste routing', () => {
       const termInstance = createTermInstance<PasteCapableTerm>('uid-paste');
       const {term, terminal} = buildPasteHarness(termInstance, true);
       transportMock.invoke.mockImplementation(async (channel: string) =>
-        channel === 'clipboard.readFilePaths' ? ['/tmp/a.txt'] : 'unused'
+        channel === 'clipboard.readFileArguments' ? "'/tmp/a.txt'" : 'unused'
       );
       const event = createPasteEvent(terminal);
 
@@ -132,8 +131,7 @@ describe('Term clipboard paste routing', () => {
       // Text reads stay pending until released, so the test controls when each
       // paste observes its clipboard contents.
       const pendingTextReads: Array<(text: string) => void> = [];
-      transportMock.invoke.mockImplementation(async (channel: string) => {
-        if (channel === 'clipboard.readFilePaths') return [];
+      transportMock.invoke.mockImplementation(async () => {
         return new Promise<string>((resolve) => {
           pendingTextReads.push(resolve);
         });
@@ -160,13 +158,13 @@ describe('Term clipboard paste routing', () => {
       expect(second.defaultPrevented).toBe(true);
     }));
 
-  test('falls back to clipboard text when the file-list read rejects', () =>
+  test('inserts nothing when the file-list read rejects', () =>
     withTermTestHarness(async ({createTermInstance, transportMock}) => {
       const termInstance = createTermInstance<PasteCapableTerm>('uid-paste');
       const {term, terminal} = buildPasteHarness(termInstance, true);
       const warnSpy = spyOn(console, 'warn').mockImplementation(() => {});
       transportMock.invoke.mockImplementation(async (channel: string) => {
-        if (channel === 'clipboard.readFilePaths') {
+        if (channel === 'clipboard.readFileArguments') {
           throw new Error('file list unavailable');
         }
         return 'plain text';
@@ -178,11 +176,22 @@ describe('Term clipboard paste routing', () => {
         await flushClipboardReads();
 
         expect(event.defaultPrevented).toBe(true);
-        expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readText');
-        expect(term.paste).toHaveBeenCalledWith('plain text');
-        expect(warnSpy).toHaveBeenCalledWith('Failed to read copied files from the clipboard.', expect.any(Error));
+        expect(transportMock.invoke).not.toHaveBeenCalledWith('clipboard.readText');
+        expect(term.paste).not.toHaveBeenCalled();
+        expect(warnSpy).toHaveBeenCalledWith('Failed to read copied files from the clipboard.');
       } finally {
         warnSpy.mockRestore();
       }
+    }));
+
+  test('a refused list does not trigger native paste or a second read', () =>
+    withTermTestHarness(async ({createTermInstance, transportMock}) => {
+      const instance = createTermInstance<PasteCapableTerm>('uid-paste');
+      const {term, terminal} = buildPasteHarness(instance, true);
+      transportMock.invoke.mockImplementation(async () => '');
+      instance.onWindowPaste(createPasteEvent(terminal));
+      await flushClipboardReads();
+      expect(term.paste).not.toHaveBeenCalled();
+      expect(transportMock.invoke).not.toHaveBeenCalledWith('clipboard.readText');
     }));
 });

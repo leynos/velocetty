@@ -100,10 +100,12 @@ packaging changes.[^electron-40-blog]
 
 - Address Electron 40 breaking changes such as the renderer clipboard API
   deprecations.[^electron-40-blog] The renderer `clipboard` module is now
-  removed entirely (RFC 0019), so terminal paste and quick-edit copy route
-  through `clipboard.readFilePaths`, `clipboard.readText`, and
-  `clipboard.writeText` commands registered in `app/clipboard.ts` and invoked
-  with `lib/transport`.
+  removed entirely (RFC 0019), so terminal clipboard actions route through
+  commands registered in `app/clipboard.ts` and invoked with `lib/transport`.
+  Terminal paste and quick-edit paste request the session-bound
+  `clipboard.readFileArguments`; quick-edit copy uses `clipboard.writeText`.
+  The older `clipboard.readFilePaths` and `clipboard.readText` commands remain
+  registered but are no longer the terminal paste route.
 - Validate macOS packaging outputs after the dSYM archive format change.
   [^electron-40-blog]
 
@@ -124,6 +126,22 @@ packaging changes.[^electron-40-blog]
 Electron 40 brings a modern runtime stack and security baseline. A staged
 upgrade reduces operational risk while aligning the application with the latest
 supported Electron release.[^electron-40-release]
+
+## Addendum dated 28 December 2026
+
+The terminal now requests `clipboard.readFileArguments` with the destination
+session ID. The main process quotes copied files for the receiving session. The
+main process accepts plain text only when repeated reads agree and no file list
+is observed. It refuses detected clipboard changes, unreadable lists, refused
+arguments and changed sessions. Quick edit without a selection uses the same
+policy. Electron reads payloads on demand, so rechecking cannot guarantee an
+atomic snapshot.
+
+Keep the existing `string | null` IPC type. Terminal clients only need to
+insert checked text or suppress insertion. A refusal returns an empty string.
+Missing data and empty plain text return null. The resolver keeps the four
+outcomes distinct and the IPC adapter alone reports refusals. This keeps
+diagnostic details inside the main process.
 
 [^electron-40-release]: <https://www.electronjs.org/releases/stable?version=40>
 [^electron-40-blog]: <https://www.electronjs.org/blog/electron-40-0>

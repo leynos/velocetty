@@ -33,3 +33,10 @@ argument position. The cmd.exe formatter refuses expansion characters such as
 `%` and `!`. Windows and macOS use a narrower set, so links with query
 delimiters, dollar signs or backticks can also be refused. See
 [Dropping a web link into a session](users-guide.md#dropping-a-web-link-into-a-session).
+
+## Clipboard files
+
+[Pasting copied files](users-guide.md#pasting-copied-files-into-a-session) uses
+the same quoting rules as drops. Windows applies the restricted ConPTY rules
+before inserting double-quoted paths. A refused list inserts nothing, even when
+the clipboard also contains text.

@@ -10,7 +10,7 @@ import {createRequire} from 'node:module';
 import {fileURLToPath} from 'node:url';
 
 import {registerModuleMock} from './mock-module';
-import type {ClipboardBookmark, IpcMainEvent} from 'electron';
+import type {ClipboardBookmark, IpcMainEvent, WebContents} from 'electron';
 
 // Resolve Electron relative to app code; updater.ts is a stable entry used by
 // multiple tests and mirrors runtime dependency resolution.
@@ -95,6 +95,10 @@ type ElectronMock = {
   BrowserWindow: {
     getAllWindows: () => MockBrowserWindow[];
     getFocusedWindow: () => MockBrowserWindow | null;
+    fromWebContents: (sender: WebContents) => {
+      isDestroyed: () => boolean;
+      sessions: ReadonlyMap<string, Pick<import('../../app/utils/foreground-shell').DropSession, 'shell' | 'pty'>>;
+    } | null;
   };
   default: {
     autoUpdater?: unknown;
@@ -104,7 +108,7 @@ type ElectronMock = {
   };
   app: {
     getAppPath: () => string;
-    getPath: (name: string) => string;
+    getPath: Electron.App['getPath'];
     quit: () => void;
     runningUnderARM64Translation?: boolean;
     config: {
@@ -153,7 +157,8 @@ type ElectronMockOverrides = {
 const electronMock: ElectronMock = {
   BrowserWindow: {
     getAllWindows: () => [],
-    getFocusedWindow: () => null
+    getFocusedWindow: () => null,
+    fromWebContents: () => null
   },
   default: {
     screen: {
@@ -162,7 +167,7 @@ const electronMock: ElectronMock = {
   },
   app: {
     getAppPath: () => '/tmp/velocetty-app',
-    getPath: (_name: string) => '/tmp/velocetty-electron-user-data',
+    getPath: () => '/tmp/velocetty-electron-user-data',
     quit: () => {},
     runningUnderARM64Translation: false,
     config: {subscribe: () => {}}
@@ -202,10 +207,11 @@ export const getElectronMock = () => electronMock;
 export const resetElectronMock = () => {
   electronMock.BrowserWindow.getAllWindows = () => [];
   electronMock.BrowserWindow.getFocusedWindow = () => null;
+  electronMock.BrowserWindow.fromWebContents = () => null;
   delete electronMock.default.autoUpdater;
   electronMock.default.screen.getAllDisplays = () => [];
   electronMock.app.getAppPath = () => '/tmp/velocetty-app';
-  electronMock.app.getPath = (_name: string) => '/tmp/velocetty-electron-user-data';
+  electronMock.app.getPath = () => '/tmp/velocetty-electron-user-data';
   electronMock.app.quit = () => {};
   electronMock.app.runningUnderARM64Translation = false;
   electronMock.app.config = {subscribe: () => {}};

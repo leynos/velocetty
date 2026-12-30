@@ -224,6 +224,7 @@ export const ipcResponseSchemas = {
   getDecoratedConfig: configOptionsSchema,
   getDecoratedKeymaps: z.record(z.string(), z.array(z.string())),
   getRuntimePluginCommands: z.array(commandDefinitionSchema),
+  'clipboard.readFileArguments': z.string().nullable(),
   'clipboard.readFilePaths': z.array(z.string()),
   'clipboard.readText': z.string(),
   'clipboard.writeText': z.void(),

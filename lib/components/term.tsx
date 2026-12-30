@@ -340,6 +340,30 @@ export default class Term extends React.PureComponent<
     transport.emit('info renderer', {uid: asSessionId(uid), type, reason, runtimeMetrics});
   }
 
+  /** Load add-ons only on first mount. Restored panes retain their instances. */
+  private openNewTerminal(container: HTMLElement) {
+    const {props} = this;
+    const shallActivateWebLink = (event: MouseEvent): boolean =>
+      props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;
+
+    this.term.attachCustomKeyEventHandler(this.keyboardHandler);
+    this.term.loadAddon(this.fitAddon);
+    this.term.loadAddon(this.searchAddon);
+    this.term.loadAddon(
+      new WebLinksAddon((event, uri) => {
+        if (shallActivateWebLink(event)) void shell.openExternal(uri);
+      })
+    );
+    this.term.open(container);
+
+    this.term.loadAddon(new Unicode11Addon());
+    this.term.unicode.activeVersion = '11';
+
+    if (props.imageSupport) {
+      this.term.loadAddon(new ImageAddon());
+    }
+  }
+
   private initializeTerminal() {
     const {props} = this;
 
@@ -355,25 +379,7 @@ export default class Term extends React.PureComponent<
       this.fitAddon = props.fitAddon!;
       this.searchAddon = props.searchAddon!;
     } else {
-      const shallActivateWebLink = (event: MouseEvent): boolean =>
-        props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;
-
-      this.term.attachCustomKeyEventHandler(this.keyboardHandler);
-      this.term.loadAddon(this.fitAddon);
-      this.term.loadAddon(this.searchAddon);
-      this.term.loadAddon(
-        new WebLinksAddon((event, uri) => {
-          if (shallActivateWebLink(event)) void shell.openExternal(uri);
-        })
-      );
-      this.term.open(this.termRef);
-
-      this.term.loadAddon(new Unicode11Addon());
-      this.term.unicode.activeVersion = '11';
-
-      if (props.imageSupport) {
-        this.term.loadAddon(new ImageAddon());
-      }
+      this.openNewTerminal(this.termRef);
     }
 
     if (this.term.element) {
@@ -522,7 +528,7 @@ export default class Term extends React.PureComponent<
    *
    * Two quick pastes would otherwise race their clipboard reads and insert
    * their text in whichever order the IPC replies happened to arrive. The
-   * chain is never rejected, because `pasteClipboardFilePaths` handles its own
+   * chain is never rejected, because `pasteClipboardPayload` handles its own
    * failures, so appending to the tail can neither stall nor poison it.
    */
   private pasteQueue: Promise<void> = Promise.resolve();
@@ -536,7 +542,7 @@ export default class Term extends React.PureComponent<
     e.preventDefault();
     e.stopPropagation();
 
-    this.pasteQueue = this.pasteQueue.then(() => this.pasteClipboardFilePaths());
+    this.pasteQueue = this.pasteQueue.then(() => this.pasteClipboardPayload());
   };
 
   /**
@@ -566,25 +572,12 @@ export default class Term extends React.PureComponent<
     return nodeConstructor !== undefined && target instanceof nodeConstructor && wrapper.contains(target);
   }
 
-  /**
-   * The platform whose shell quoting applies to pasted file paths.
-   *
-   * Overridable per instance for the same reason as `shouldInterceptFilePaste`:
-   * a test that asserts a specific quoting style must not depend on the host
-   * platform running the suite.
-   */
-  pastePlatform(): string {
-    return process.platform;
-  }
-
-  private async pasteClipboardFilePaths() {
+  private async pasteClipboardPayload() {
     try {
-      // Ask the main process for the text when no file list was found: the
-      // renderer cannot read the clipboard itself, and re-triggering the DOM
-      // paste event would loop back into this handler.
-      this.term.paste(await readPastePayload(this.clipboardPorts(), this.pastePlatform()));
-    } catch (error) {
-      console.warn('Failed to paste clipboard contents.', error);
+      const text = await readPastePayload(this.clipboardPorts());
+      if (text) this.term.paste(text);
+    } catch {
+      console.warn('Failed to paste clipboard contents.');
     }
   }
 
@@ -596,8 +589,7 @@ export default class Term extends React.PureComponent<
    */
   private clipboardPorts() {
     return {
-      readFilePaths: () => transport.invoke('clipboard.readFilePaths'),
-      readText: () => transport.invoke('clipboard.readText')
+      readFileArguments: () => transport.invoke('clipboard.readFileArguments', asSessionId(this.props.uid))
     };
   }
 
@@ -618,20 +610,12 @@ export default class Term extends React.PureComponent<
         void this.copySelectionToClipboard();
         this.term.clearSelection();
       } else {
-        void this.pasteClipboardText();
+        this.pasteQueue = this.pasteQueue.then(() => this.pasteClipboardPayload());
       }
     } else if (this.props.copyOnSelect && this.term.hasSelection()) {
       void this.copySelectionToClipboard();
     }
   };
-
-  private async pasteClipboardText() {
-    try {
-      this.term.paste(await transport.invoke('clipboard.readText'));
-    } catch (error) {
-      console.warn('Failed to paste text from the clipboard.', error);
-    }
-  }
 
   write(data: string | Uint8Array) {
     this.term.write(data);

@@ -1,5 +1,5 @@
 /** @file Guards the Electron clipboard adapter and the IPC handlers it feeds. */
-import {beforeAll, beforeEach, expect, test} from 'bun:test';
+import {beforeAll, beforeEach, expect, spyOn, test} from 'bun:test';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -23,32 +23,13 @@ const uriListType = 'text/uri-list';
 const tempPath = (name: string): string => path.join(tmpdir(), name);
 const tempUri = (name: string): string => pathToFileURL(tempPath(name)).href;
 
-/**
- * The event argument the handlers ignore.
- *
- * None of these commands reads the invoking frame, so a bare object keeps the
- * call site honest about that: if a handler starts using the event, this stub
- * stops type-checking rather than silently supplying a plausible one.
- */
-const unusedIpcEvent = makeUnusedIpcEvent();
-
-/**
- * Builds the ignored event argument.
- *
- * Kept as a factory so the SAFETY note sits on the assertion rather than on a
- * declaration the assertion merely initialises.
- */
-function makeUnusedIpcEvent(): Electron.IpcMainEvent {
-  // SAFETY: every clipboard handler ignores its event argument, so no member of
-  // `IpcMainEvent` is ever read. If one starts reading it, this cast still
-  // type-checks but `unusedIpcEvent` is no longer unused, and the handler's own
-  // use will fail to compile against the empty object.
-  return {} as Electron.IpcMainEvent;
-}
+// The mock registry resolves its window without inspecting Electron's native sender.
+// SAFETY: no other event property is used by these handlers.
+const unusedIpcEvent = {} as Electron.IpcMainEvent;
 
 let handlers: Map<string, IpcHandleListener>;
 let writtenText: string[];
-let registerClipboardIpcHandlers: () => void;
+let registerClipboardIpcHandlers: typeof import('../../app/clipboard').registerClipboardIpcHandlers;
 
 /** Takes the handler `registerClipboardIpcHandlers` registered for `channel`. */
 const handlerFor = (channel: string): IpcHandleListener => {
@@ -67,7 +48,7 @@ const handlerFor = (channel: string): IpcHandleListener => {
  * module at evaluation time, so a replacement object would never be seen.
  */
 const stubClipboardEntries = (
-  entries: ReadonlyArray<{types: string[]; getType: () => Promise<ClipboardTypePayload>}>
+  entries: ReadonlyArray<{types: string[]; getType: (type: string) => Promise<ClipboardTypePayload>}>
 ) => {
   const clipboard = getElectronMock().clipboard;
   if (!clipboard) {
@@ -112,6 +93,7 @@ test('registers a handler for each clipboard command', () => {
   registerClipboardIpcHandlers();
 
   expect([...handlers.keys()].toSorted()).toEqual([
+    'clipboard.readFileArguments',
     'clipboard.readFilePaths',
     'clipboard.readText',
     'clipboard.writeText'
@@ -174,4 +156,137 @@ test('writes the requested text to the clipboard', () => {
   handlerFor('clipboard.writeText')(unusedIpcEvent, 'pasted text');
 
   expect(writtenText).toEqual(['pasted text']);
+});
+
+test('formats only for sessions belonging to the sending window', async () => {
+  const registry = getElectronMock().BrowserWindow;
+  const previous = registry.fromWebContents;
+  const session = {shell: process.platform === 'win32' ? 'pwsh.exe' : 'bash', pty: {process: 'pwsh'}};
+  // SAFETY: the mock uses sender identity only; no WebContents method is read.
+  const senderA = {} as Electron.WebContents;
+  // SAFETY: the mock uses sender identity only; no WebContents method is read.
+  const senderB = {} as Electron.WebContents;
+  // SAFETY: this handler reads only the sender field from the IPC event.
+  const eventA = {sender: senderA} as Electron.IpcMainEvent;
+  // SAFETY: this handler reads only the sender field from the IPC event.
+  const eventB = {sender: senderB} as Electron.IpcMainEvent;
+  const sessionsA = new Map<string, typeof session>();
+  const sessionsB = new Map([['active', session]]);
+  registry.fromWebContents = (sender) => {
+    if (sender === senderA) return {sessions: sessionsA, isDestroyed: () => false};
+    if (sender === senderB) return {sessions: sessionsB, isDestroyed: () => false};
+    return null;
+  };
+  const warning = spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    stubClipboardEntries([{types: [uriListType], getType: async () => tempUri("O'Brien.txt")}]);
+    registerClipboardIpcHandlers('darwin');
+    const read = handlerFor('clipboard.readFileArguments');
+    expect(await read(eventA, 'active')).toBe('');
+    expect(await read(eventB, 'active')).toBe(`'${tempPath("O'Brien.txt").replaceAll("'", "''")}'`);
+    expect(await read(eventB, 'other')).toBe('');
+    stubClipboardEntries([
+      {
+        types: [uriListType],
+        getType: async () => {
+          sessionsB.delete('active');
+          return tempUri('closed.txt');
+        }
+      }
+    ]);
+    expect(await read(eventB, 'active')).toBe('');
+  } finally {
+    warning.mockRestore();
+    registry.fromWebContents = previous;
+  }
+});
+
+function requestId(reason: string) {
+  if (reason === 'invalid-uid') return 42;
+  return reason === 'missing-session' ? 'missing' : 'private-id';
+}
+
+for (const reason of [
+  'missing-window',
+  'invalid-uid',
+  'missing-session',
+  'changed-session',
+  'destroyed-window',
+  'unsupported-shell',
+  'invalid-list',
+  'read-failed'
+] as const) {
+  test(`refuses ${reason} without logging paths or session identifiers`, async () => {
+    const registry = getElectronMock().BrowserWindow;
+    const previous = registry.fromWebContents;
+    const session = {shell: 'bash', pty: {process: reason === 'unsupported-shell' ? 'private' : 'bash'}};
+    const sessions = new Map([['private-id', session]]);
+    let destroyed = false;
+    registry.fromWebContents = () => (reason === 'missing-window' ? null : {sessions, isDestroyed: () => destroyed});
+    const warning = spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      stubClipboardEntries([
+        {
+          types: [uriListType, 'text/plain'],
+          getType: async () => {
+            if (reason === 'changed-session') sessions.set('private-id', {...session});
+            if (reason === 'destroyed-window') destroyed = true;
+            if (reason === 'read-failed') throw new Error('private');
+            return tempUri('private') + (reason === 'invalid-list' ? '\nfile:///bad%zz' : '');
+          }
+        }
+      ]);
+      registerClipboardIpcHandlers('darwin');
+      const id = requestId(reason);
+      expect(await handlerFor('clipboard.readFileArguments')(unusedIpcEvent, id)).toBe('');
+      expect(warning.mock.calls).toEqual([['[Clipboard] Refused file paste', {reason, shell: 'unknown'}]]);
+    } finally {
+      warning.mockRestore();
+      registry.fromWebContents = previous;
+    }
+  });
+}
+
+test('uses every file item or checked text without logging successes', async () => {
+  const registry = getElectronMock().BrowserWindow;
+  const previous = registry.fromWebContents;
+  const sessions = new Map([['active', {shell: 'bash', pty: {process: 'pwsh'}}]]);
+  const warning = spyOn(console, 'warn').mockImplementation(() => {});
+  registry.fromWebContents = () => ({sessions, isDestroyed: () => false});
+  try {
+    registerClipboardIpcHandlers('darwin');
+    const read = () => handlerFor('clipboard.readFileArguments')(unusedIpcEvent, 'active');
+    expect(await read()).toBeNull();
+    stubClipboardEntries([{types: ['text/plain'], getType: async () => ''}]);
+    expect(await read()).toBeNull();
+    const plain = {types: ['text/plain'], getType: async () => 'plain'};
+    stubClipboardEntries([plain]);
+    expect(await read()).toBe('plain');
+    const browserUrl = 'https://example.org/docs';
+    stubClipboardEntries([
+      {
+        types: [uriListType, 'text/plain'],
+        getType: async (type: string) => (type === 'text/plain' ? browserUrl : `${browserUrl}\r\n`)
+      }
+    ]);
+    expect(await read()).toBe(browserUrl);
+    const files = ['a', 'b'].map((name) => ({types: [uriListType], getType: async () => tempUri(name)}));
+    stubClipboardEntries([plain, ...files]);
+    expect(await read()).toBe(['a', 'b'].map((name) => `'${tempPath(name)}'`).join(' '));
+    expect(warning).not.toHaveBeenCalled();
+    stubClipboardEntries([
+      plain,
+      {
+        types: [uriListType],
+        getType: async () => {
+          sessions.clear();
+          return tempUri('file');
+        }
+      }
+    ]);
+    expect(await read()).toBe('');
+  } finally {
+    warning.mockRestore();
+    registry.fromWebContents = previous;
+  }
 });

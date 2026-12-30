@@ -37,7 +37,7 @@ const rightClick = (): QuickEditMouseEvent => ({button: 2});
 
 /** Builds a Term instance whose terminal reports `hasSelection`. */
 const buildQuickEditHarness = (termInstance: QuickEditTerm, hasSelection: boolean) => {
-  termInstance.props = {quickEdit: true, copyOnSelect: false};
+  termInstance.props = {...termInstance.props, quickEdit: true, copyOnSelect: false};
   termInstance.term = {
     hasSelection: () => hasSelection,
     getSelection: () => 'selected text',
@@ -72,7 +72,7 @@ describe('Term quick-edit clipboard routing', () => {
       termInstance.onMouseUp(rightClick());
       await flushClipboardReads();
 
-      expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readText');
+      expect(transportMock.invoke).toHaveBeenCalledWith('clipboard.readFileArguments', 'uid-quick-edit');
       expect(termInstance.term.paste).toHaveBeenCalledWith('clipboard text');
     }));
 
@@ -93,5 +93,15 @@ describe('Term quick-edit clipboard routing', () => {
       } finally {
         warnSpy.mockRestore();
       }
+    }));
+
+  test('quick edit respects file-list refusal', () =>
+    withTermTestHarness(async ({createTermInstance, transportMock}) => {
+      const instance = buildQuickEditHarness(createTermInstance<QuickEditTerm>('uid-quick-edit'), false);
+      transportMock.invoke.mockImplementation(async () => '');
+      instance.onMouseUp(rightClick());
+      await flushClipboardReads();
+      expect(instance.term.paste).not.toHaveBeenCalled();
+      expect(transportMock.invoke).not.toHaveBeenCalledWith('clipboard.readText');
     }));
 });
