@@ -36,10 +36,14 @@ export async function readPtySize({grid, redirect, wait}: Measurement): Promise<
       if (!line.endsWith('\n')) return false;
       size = line.trim();
       const after = await grid();
-      if (size !== pending.before && size !== after) throw new Error('PTY and terminal dimensions disagree');
-      if (pending.before === after) return true;
-      pending = await start();
-      return false;
+      // More than one refit can happen while Bash is running stty. Only a
+      // stable pair of observations gives us an exact size to compare.
+      if (pending.before !== after) {
+        pending = await start();
+        return false;
+      }
+      if (size !== after) throw new Error('PTY and terminal dimensions disagree');
+      return true;
     },
     30_000,
     'Missing stable shell dimensions'

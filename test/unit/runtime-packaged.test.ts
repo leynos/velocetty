@@ -48,7 +48,7 @@ test('the parser keeps the last recognized stage without copying child output', 
   expect(lastStage(new Error('/private/path'))).toBe('supervisor');
 });
 
-test('a startup refit requires a fresh sample within the original deadline', async () => {
+test.each(['16 57', '16 60'])('a startup refit discards %s within the original deadline', async (intermediate) => {
   const home = await mkdtemp(path.join(tmpdir(), 'pty-refit-'));
   try {
     let grid = '16 57';
@@ -58,7 +58,7 @@ test('a startup refit requires a fresh sample within the original deadline', asy
       redirect: async (attempt) => {
         attempts.push(attempt);
         const filename = path.join(home, String(attempt));
-        await writeFile(filename, `${grid}\n`);
+        await writeFile(filename, `${attempt === 0 ? intermediate : grid}\n`);
         grid = '16 62';
         return filename;
       },
