@@ -13,12 +13,13 @@ function strip(...values: number[]) {
 }
 
 test('fractional crops round absolute edges before subtracting them', () => {
-  // Physical edges are 1.875, 3.75, 7.125 and 10.125.
-  expect(physicalCrop({x: 1.25, y: 2.5, width: 3.5, height: 4.25}, 1.5)).toEqual({
-    x: 2,
-    y: 4,
-    width: 5,
-    height: 6
+  // Edges round from (0.75, 0.375) and (2.25, 2.625) to (1, 0) and (2, 3).
+  // Rounding the dimensions alone would instead give a 2 by 2 crop.
+  expect(physicalCrop({x: 0.5, y: 0.25, width: 1, height: 1.5}, 1.5)).toEqual({
+    x: 1,
+    y: 0,
+    width: 1,
+    height: 3
   });
 });
 
