@@ -112,6 +112,9 @@ a shared host cannot establish a performance ranking.
 | 6.0      | DOM      | 22     | 24     | 11     | 4       | 0             |
 | 6.0      | WebGL    | 23     | 24     | 11     | 3       | 0             |
 
+_Table 1. Distinct completed images and split-control matches by renderer and
+pace._
+
 In the untimed pass, both 6.0 renderers held the previous image for all 24
 updates. Every 5.x configuration changed its image during all 24 updates. The
 [capture index](evidence/issue-352/observations.json) records the build
