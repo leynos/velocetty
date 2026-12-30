@@ -34,6 +34,10 @@ test('failed owner lookup retains its cause and cannot attest Wayland', async ()
 });
 
 test('renderer evidence distinguishes Canvas from ambiguous buffer counts', () => {
+  expect(rendererFor(0, false, true)).toBe('dom');
+  expect(rendererFor(0, true, true)).toBe('canvas');
+  expect(rendererFor(1, false, true)).toBe('webgl');
+  expect(rendererFor(2, false, true)).toBe('unconfirmed');
   for (const layer of [true, false]) {
     expect(rendererFor(1, layer)).toBe('webgl');
     expect(rendererFor(2, layer)).toBe('unconfirmed');

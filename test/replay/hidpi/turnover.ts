@@ -178,13 +178,23 @@ export async function exerciseScale(trial: Trial) {
     await decodeInApp(trial.app, stale),
     reference.tolerance
   );
-  const selectionPreserved = results.every(
-    ({telemetry}) =>
-      telemetry.selection === initial.telemetry.selection && isDeepStrictEqual(telemetry.range, initial.telemetry.range)
-  );
   return {
     control,
-    selectionPreserved,
     steps: [initial, ...results].map(({measured, hash, telemetry}) => ({measured, hash, telemetry}))
   };
+}
+
+type SelectionStep = {telemetry: {selection: string; range?: unknown}};
+
+/** For example, a changed selection in step three leaves failure evidence before rejecting the trial. */
+export async function persistScaleCycle(
+  cycle: {steps: readonly SelectionStep[]; control: unknown},
+  save: Trial['save']
+) {
+  const initial = cycle.steps[0].telemetry;
+  const selectionPreserved = cycle.steps.every(
+    ({telemetry}) => telemetry.selection === initial.selection && isDeepStrictEqual(telemetry.range, initial.range)
+  );
+  await save('scale-cycle.json', JSON.stringify({...cycle, selectionPreserved}, null, 2));
+  if (!selectionPreserved) throw new Error('The selected sentinel changed during the scale cycle');
 }

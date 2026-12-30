@@ -277,3 +277,16 @@ for (const trailing of ['\u00A0', ' ']) {
     expect(f.calls).toEqual([[0, 1, 8]]);
   });
 }
+
+for (const wrapped of [true, false]) {
+  test(`a column-zero endpoint on a ${wrapped ? 'soft wrap selects the preceding cells' : 'hard line stays cleared'}`, () => {
+    const f = fixture(wrapped ? 'bcde' : 'bcde\n');
+    f.lines[1] = row('abcde');
+    f.lines[2].isWrapped = wrapped;
+    f.range.end.x = 0;
+    f.fit();
+    expect(f.calls).toEqual(wrapped ? [[1, 1, 4]] : []);
+    expect(f.term.selection).toBe(wrapped ? 'bcde' : '');
+    expect(f.markers.map((marker) => marker.disposed)).toEqual(wrapped ? [0, 1, 1, 0] : [0, 0, 0, 0]);
+  });
+}

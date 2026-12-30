@@ -167,6 +167,10 @@ test('four-pane recovery needs a full timeline, validated sentinels and bounded 
   save();
   const result = await fourPane(root.folder);
   expect(result.transitions).toBe(31);
+  const corrupted = [{...events[0], state: [{lines: ['PANE-0-missing']}, ...state.slice(1)]}, ...events.slice(1)];
+  writeFileSync(path.join(root.folder, 'events.json'), JSON.stringify({backend: 'webgl', events: corrupted}));
+  await expect(fourPane(root.folder)).rejects.toThrow('Missing pane sentinel');
+  writeFileSync(path.join(root.folder, 'events.json'), JSON.stringify({backend: 'webgl', events}));
   samples[1].contexts = 3;
   save();
   await expect(fourPane(root.folder)).rejects.toThrow();

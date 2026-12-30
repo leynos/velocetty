@@ -19,7 +19,9 @@
 
 ## Sharper Linux text on Windows Subsystem for Linux
 
-See the [4.0.0 migration note](migration-settings-tab.md#window-appearance).
+For the change from XWayland and how to retain the old behaviour, see the
+[4.0.0 WSLg migration notes](migration-wslg.md). For changes to window
+controls, see [window appearance](migration-settings-tab.md#window-appearance).
 
 On Windows Subsystem for Linux with graphical support (WSLg), the desktop
 shortcut, packaged Linux application, `hyper` command and `bun run app` prefer
@@ -363,14 +365,15 @@ instructions for plugin authors.
 ## Keeping a selection when the pane changes size
 
 Resizing a pane or changing the zoom can change the number of terminal rows.
-Velocetty keeps your selection when it can verify the same text and cells. If
-you make a new selection, it takes precedence. This happens automatically. No
-setting controls it.
+Velocetty keeps the selection when it can verify the same text and cells. A
+selection ending at the start of a soft-wrapped row includes the preceding row
+up to its right edge. A new selection takes precedence. This behaviour is
+automatic.
 
 A selection can disappear if text wraps differently, selected lines leave
 scrollback or an application uses the alternate screen. If the selection could
-refer to different cells, Velocetty leaves it cleared. Copy important text
-before resizing in those cases.
+refer to different cells, Velocetty leaves it cleared. Copying important text
+before resizing avoids losing it in those cases.
 
 ## Keyboard shortcuts
 
@@ -533,8 +536,8 @@ shortcut that uses `command` is meaningful on macOS and inert elsewhere.
 
 The terminal search box and notification badge use **UI font family**
 (`uiFontFamily`). Velocetty applies the setting at startup and whenever it
-reloads your configuration. If you leave the setting empty or the font is
-unavailable, the search box falls back to the default font.
+reloads the configuration. The search box uses the default font when the
+setting is empty or the selected font is unavailable.
 
 See the [4.0.0 migration note](migration-settings-tab.md#window-appearance).
 Tabs and split pane dividers retain the spacing of the earlier Hyper layout. On

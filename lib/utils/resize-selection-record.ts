@@ -38,8 +38,11 @@ function validColumn(x: number, columns: number) {
   return x >= 0 && x < columns;
 }
 
-function validRange(range: Range, columns: number) {
+function validRange(range: Range, {cols: columns, buffer}: SelectionTerminal) {
   if (!validColumn(range.start.x, columns)) return false;
+  // A drag to the start of a continuation ends at the previous row's
+  // right edge. A hard break would include a newline that select() loses.
+  if (range.end.x === 0) return range.end.y > range.start.y && continuation(buffer.active, range.end.y);
   if (!validColumn(range.end.x - 1, columns)) return false;
   return cellLength(range, columns) > 0;
 }
@@ -119,7 +122,7 @@ function snapshot(term: SelectionTerminal, range: Range) {
 /** Example: capture(term) pins every physical row enclosing the selected cells. */
 export function capture(term: SelectionTerminal) {
   const range = term.getSelectionPosition();
-  if (!range || !validRange(range, term.cols)) return;
+  if (!range || !validRange(range, term)) return;
   const buffer = term.buffer.active;
   if (buffer.type !== 'normal') return;
   const selected = term.getSelection();
@@ -146,7 +149,7 @@ function matchingRows(saved: Saved, current: Saved['lines'], columns: number) {
 
 function sameRows(term: SelectionTerminal, saved: Saved, first: number) {
   const range = moveRange(saved.range, first - saved.first);
-  if (!validRange(range, term.cols)) return;
+  if (!validRange(range, term)) return;
   const current = snapshot(term, range);
   if (current?.first !== first || current.text !== saved.text) return;
   if (matchingRows(saved, current.lines, term.cols)) return range;

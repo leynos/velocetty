@@ -72,7 +72,9 @@ and every control must match the schema's type, enum, and integer-ness.
   the single activation path. The selector
   `sharesTerminalTitleRow(tabs, onMac)` keeps the terminal grid stable when a
   single active terminal shares the title row with an inactive Settings tab on
-  Linux or Windows.
+  Linux or Windows. The tab strip leaves a draggable area beside the menu on
+  either side. This area shrinks to 24 CSS pixels in narrow windows to preserve
+  space for the tab controls.
 - `lib/settings/surface-command-gate.ts` — which commands may run while
   settings owns input.
 

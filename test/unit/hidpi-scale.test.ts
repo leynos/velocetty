@@ -13,10 +13,14 @@ test('fractional cell rounding is local to the viewport and separate from the im
   const sample = measureScale({...pane, canvases: [canvas, image]}, grid);
   expect(sample.deviceCell).toEqual({width: 1516 / 46, height: 545 / 14});
   expect(sample.imageNative).toBe(false);
+  const native = {...image, backing: {width: 1517, height: 545}};
+  expect(measureScale({...pane, canvases: [canvas, native]}, grid).imageNative).toBe(true);
   expect(sample.viewport).toEqual(backing);
 });
 
 test('CSS enlargement and a stale drawing buffer fail even when the canvas attributes match', () => {
+  const displaced = {...canvas, css: {...terminal, width: terminal.width + 2}};
+  expect(() => measureScale({...pane, canvases: [displaced]}, grid)).toThrow('displaced text canvas');
   const stale = {...canvas, backing: terminal};
   expect(() => measureScale({...pane, canvases: [stale]}, grid)).toThrow('backing');
   const webgl = {...pane, renderer: 'webgl', canvases: [{...canvas, layer: ''}]};

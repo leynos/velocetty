@@ -130,6 +130,32 @@ export async function expectSettingsClearOfTabs(window: Page) {
   }
 }
 
+// The active terminal and inactive Settings tab share the non-Mac title row.
+// Verify the exposed hit targets, since a draggable layer behind the nav is
+// insufficient when the nav itself suppresses native window movement.
+function measureDragArea(row: Element) {
+  const menu = row.querySelector(':scope > div > button')?.getBoundingClientRect();
+  const nav = row.querySelector('nav')?.getBoundingClientRect();
+  if (!menu || !nav) throw new Error('Missing shared title row controls');
+  const start = Math.min(nav.right, menu.right);
+  const end = Math.max(menu.left, nav.left);
+  const regions = [0.1, 0.5, 0.9].map((fraction) => {
+    const hit = document.elementFromPoint(start + fraction * (end - start), menu.top + menu.height / 2);
+    return hit && getComputedStyle(hit).getPropertyValue('-webkit-app-region');
+  });
+  return {width: end - start, regions};
+}
+
+async function expectSharedRowDragArea(window: Page) {
+  const header = window.locator('header[data-shared-row]');
+  const area = await header.evaluate(measureDragArea);
+  expect(area.width).toBeGreaterThanOrEqual(96);
+  expect(area.regions).toEqual(['drag', 'drag', 'drag']);
+  for (const control of await header.locator('li span[title], button').all()) {
+    await expect(control).toHaveCSS('-webkit-app-region', 'no-drag');
+  }
+}
+
 /** Check the first row before the size reader can focus the terminal itself. */
 export async function expectTerminalClearOfTabs(window: Page): Promise<void> {
   const screen = window.locator('.xterm-screen').first();
@@ -148,5 +174,6 @@ export async function expectTerminalClearOfTabs(window: Page): Promise<void> {
     const bounds = await measureControl(control);
     expect(bounds.receivesCentreHit).toBe(true);
   }
+  if (process.platform !== 'darwin') await expectSharedRowDragArea(window);
   await expect(window.locator('.xterm-helper-textarea').first()).toBeFocused();
 }
