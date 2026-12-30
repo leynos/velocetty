@@ -13,7 +13,7 @@ type Offset = int
 
 datatype ClassToken = ClassToken(name: string, start: int)
 
-datatype LexState = normal | normal_escape | slash | comment | comment_star | single_string | single_escape | double_string | double_escape | url_pre | url
+datatype LexState = normal | normal_escape | slash | comment | comment_star | single_string | single_escape | double_string | double_escape | url_pre | url_escape | url
 
 function isAsciiLetter(unit: CodeUnit): bool
 {
@@ -126,10 +126,13 @@ function stepContainer(state: LexState, css: string, index: Offset, unit: CodeUn
   if (state.comment? || state.comment_star?) then
     stepComment(state, unit)
   else
-    if (state.url_pre? || state.url?) then
-      stepUrl(state, css, index, unit)
+    if state.url_escape? then
+      LexState.url
     else
-      stepString(state, unit)
+      if (state.url_pre? || state.url?) then
+        stepUrl(state, css, index, unit)
+      else
+        stepString(state, unit)
 }
 
 function stepComment(state: LexState, unit: CodeUnit): LexState
@@ -152,10 +155,15 @@ function stepUrl(state: LexState, css: string, index: Offset, unit: CodeUnit): L
       if isQuote(unit) then
         stepNormal(css, index, unit)
       else
-        if (unit == 41) then
-          LexState.normal
-        else
-          LexState.url
+        stepUrlBody(unit)
+  else
+    stepUrlBody(unit)
+}
+
+function stepUrlBody(unit: CodeUnit): LexState
+{
+  if (unit == 92) then
+    LexState.url_escape
   else
     if (unit == 41) then
       LexState.normal

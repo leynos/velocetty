@@ -2,11 +2,7 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 
-import {
-  introducedHooks,
-  findRetiredStyleHooks,
-  RETIRED_STYLE_HOOKS
-} from '../../app/config/custom-css/retired-style-hooks';
+import {findRetiredStyleHooks, RETIRED_STYLE_HOOKS} from '../../app/config/custom-css/retired-style-hooks';
 
 type Placement = 'selector' | 'value' | 'comment' | 'string' | 'url' | 'prefix' | 'case';
 type PlacedFragment = {readonly fragment: string; readonly isLive: boolean};
@@ -54,26 +50,6 @@ test('reports each live retired name once in order of first occurrence', () => {
       const expected = order.filter((_, index) => fragments[index]?.isLive);
       // Repeating the sheet makes every live name a duplicate.
       expect(findRetiredStyleHooks(`${css};\n${css}`).map(({hook}) => hook.className)).toEqual(expected);
-    }),
-    {numRuns: process.env.CSS_SCANNER_STRESS === '1' ? 10_000 : 100, seed: 20_261_227}
-  );
-});
-
-test('attribution consumes reordered and reformatted rules exactly once', () => {
-  const rule = fc.constantFrom(...names);
-  fc.assert(
-    fc.property(fc.array(rule, {maxLength: 8}), rule, (others, duplicate) => {
-      const selected = [duplicate, ...others];
-      const css = selected.map((name) => `.${name}{color:red}`).join('');
-      const reordered = selected
-        .toReversed()
-        .map((name) => `.${name}{color:red}`)
-        .join('');
-      const formatted = selected.map((name) => `.${name} /* layout */ { color : red }`).join(' ');
-      expect(introducedHooks(css, css)).toEqual([]);
-      expect(introducedHooks(css, reordered)).toEqual([]);
-      expect(introducedHooks(css, formatted)).toEqual([]);
-      expect(introducedHooks(css, `${reordered}.${duplicate}{color:red}`)).toEqual([duplicate]);
     }),
     {numRuns: process.env.CSS_SCANNER_STRESS === '1' ? 10_000 : 100, seed: 20_261_227}
   );

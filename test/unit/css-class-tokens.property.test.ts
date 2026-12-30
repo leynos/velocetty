@@ -1,14 +1,17 @@
-/** @file Compares the shipped scanner and pure specification with a sticky-regex oracle. */
+/** @file Checks CSS tokens against a sticky-regex oracle and verifies their downstream attribution and reporting. */
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 
+import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
+import {introducedHooks, RETIRED_STYLE_HOOKS} from '../../app/config/custom-css/retired-style-hooks';
+import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 import {classTokensSpec, scanClassTokens, type ClassToken} from '../../app/config/custom-css/css-class-tokens';
 
 const comment = /\/\*[\s\S]*?(?:\*\/|$)/y;
 const doubleString = /"(?:\\[\s\S]|[^"\\\r\n\f])*"?/y;
 const singleString = /'(?:\\[\s\S]|[^'\\\r\n\f])*'?/y;
 const urlStart = /url\(/iy;
-const urlBody = /[^)]*\)?/y;
+const urlBody = /(?:\\[\s\S]|[^\\)])*(?:\)|\\)?/y;
 const classToken = /\.(-?[A-Za-z_\u0080-\uFFFF][A-Za-z0-9_\-\u0080-\uFFFF]*)/y;
 const precedingUrlBoundary = /[A-Za-z0-9_\-\u0080-\uFFFF\\]/;
 
@@ -68,6 +71,9 @@ const referenceTokens = (css: string): ClassToken[] => {
 };
 
 const alphabet = [
+  'url(',
+  String.raw`\)`,
+  '.tab_tab',
   '/',
   '*',
   '"',
@@ -115,6 +121,10 @@ const cases = [
   {name: 'empty URLs end before the next selector', css: 'url().tab_tab{}', expected: ['tab_tab']},
   {name: 'whitespace-only URLs', css: 'url(  ).tab_tab{}', expected: ['tab_tab']},
   {name: 'unquoted URLs', css: 'url(.tab_tab) .header_header', expected: ['header_header']},
+  {name: 'escaped URL close', css: 'url(a\\).tab_tab).live', expected: ['live']},
+  {name: 'escaped initial URL close', css: 'URL(  \\).tab_tab).live', expected: ['live']},
+  {name: 'paired URL escapes leave the close live', css: 'url(a\\\\).live', expected: ['live']},
+  {name: 'unterminated escaped URL', css: 'url(\\).tab_tab\\', expected: []},
   {name: 'case insensitive URLs', css: 'URL(.tab_tab) .header_header', expected: ['header_header']},
   {name: 'quoted URLs', css: 'url(".tab_tab") .header_header', expected: ['header_header']},
   {name: 'normal escapes', css: '\\.tab_tab .header_header', expected: ['header_header']},
@@ -127,6 +137,7 @@ const cases = [
 
 for (const {name, css, expected} of cases) {
   test(name, () => {
+    expect(scanClassTokens(css)).toEqual(referenceTokens(css));
     expect(scanClassTokens(css).map(({name: tokenName}) => tokenName)).toEqual([...expected]);
     expect(classTokensSpec(css, css.length).map(({name: tokenName}) => tokenName)).toEqual([...expected]);
   });
@@ -135,4 +146,57 @@ for (const {name, css, expected} of cases) {
 test('long identifiers use a bounded call stack', () => {
   const name = 'a'.repeat(100_000);
   expect(scanClassTokens('.' + name)).toEqual([{name, start: 0}]);
+});
+
+test('attribution consumes reordered and reformatted rules exactly once', () => {
+  const rule = fc.constantFrom(...RETIRED_STYLE_HOOKS.map(({className}) => className));
+  fc.assert(
+    fc.property(fc.array(rule, {maxLength: 8}), rule, (others, duplicate) => {
+      const selected = [duplicate, ...others];
+      const css = selected.map((name) => `.${name}{color:red}`).join('');
+      const reordered = selected
+        .toReversed()
+        .map((name) => `.${name}{color:red}`)
+        .join('');
+      const formatted = selected.map((name) => `.${name} /* layout */ { color : red }`).join(' ');
+      expect(introducedHooks(css, css)).toEqual([]);
+      expect(introducedHooks(css, reordered)).toEqual([]);
+      expect(introducedHooks(css, formatted)).toEqual([]);
+      expect(introducedHooks(css, `${reordered}.${duplicate}{color:red}`)).toEqual([duplicate]);
+    }),
+    {numRuns: process.env.CSS_SCANNER_STRESS === '1' ? 10_000 : 100, seed: 20_261_227}
+  );
+});
+
+function expectedNames(last: readonly string[], next: readonly string[]) {
+  const changed = last.length !== next.length || next.some((name, i) => name !== last[i]);
+  return changed && next.length > 0 ? next : undefined;
+}
+
+test('legacy and plug-in findings rearm independently across changes, removal and reload', () => {
+  const event = fc.record({
+    source: fc.constantFrom('legacy', 'first', 'second'),
+    names: fc.array(fc.constantFrom('tab_tab', 'header_header', 'term_term'), {maxLength: 5}),
+    unload: fc.boolean()
+  });
+  fc.assert(
+    fc.property(fc.array(event, {minLength: 1, maxLength: 40}), (history) => {
+      const reporter = createCustomCssAdvisoryReporter();
+      const previous = new Map<string, readonly string[]>();
+      for (const {source, names, unload} of history) {
+        if (unload && source !== 'legacy') {
+          reporter.forgetPlugin(source);
+          previous.delete(source);
+          continue;
+        }
+        const unique = [...new Set(names)].toSorted();
+        const last = previous.get(source) ?? [];
+        const decision =
+          source === 'legacy' ? reporter.reportLegacy(unique) : reporter.reportPluginHooks(source, names);
+        expect(decision?.names).toEqual(expectedNames(last, unique));
+        previous.set(source, unique);
+      }
+    }),
+    {numRuns: fastCheckRunCount(), seed: 20_261_228}
+  );
 });

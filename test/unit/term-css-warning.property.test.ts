@@ -60,36 +60,3 @@ test('each reporter warns once per rising edge of its own configuration history'
     PROPERTY_OPTIONS
   );
 });
-
-function expectedNames(last: readonly string[], next: readonly string[]) {
-  const changed = last.length !== next.length || next.some((name, i) => name !== last[i]);
-  return changed && next.length > 0 ? next : undefined;
-}
-
-test('legacy and plug-in findings rearm independently across changes, removal and reload', () => {
-  const event = fc.record({
-    source: fc.constantFrom('legacy', 'first', 'second'),
-    names: fc.array(fc.constantFrom('tab_tab', 'header_header', 'term_term'), {maxLength: 5}),
-    unload: fc.boolean()
-  });
-  fc.assert(
-    fc.property(fc.array(event, {minLength: 1, maxLength: 40}), (history) => {
-      const reporter = createCustomCssAdvisoryReporter();
-      const previous = new Map<string, readonly string[]>();
-      for (const {source, names, unload} of history) {
-        if (unload && source !== 'legacy') {
-          reporter.forgetPlugin(source);
-          previous.delete(source);
-          continue;
-        }
-        const unique = [...new Set(names)].toSorted();
-        const last = previous.get(source) ?? [];
-        const decision =
-          source === 'legacy' ? reporter.reportLegacy(unique) : reporter.reportPluginHooks(source, names);
-        expect(decision?.names).toEqual(expectedNames(last, unique));
-        previous.set(source, unique);
-      }
-    }),
-    PROPERTY_OPTIONS
-  );
-});

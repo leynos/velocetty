@@ -114,9 +114,9 @@ After this change, a user or maintainer can observe the following:
   their respective issues and milestones. Require a further whole-plan
   assessment on #443 before marking it ready. The waiver for roadmap 9.2.4
   removes only the ordering constraint. All proof obligations remain.
-- Scope: if #431 needs more than 45 counted files, #443 needs more than 36
-  counted files (approved 29 December 2026), any other PR needs more than 25
-  counted files, or the six issues together need more than 100 files or 5,300
+- Scope: if #431 needs more than 45 counted files, #443 needs more than 37
+  counted files (approved 30 December 2026), any other PR needs more than 25
+  counted files, or the six issues together need more than 100 files or 5,400
   net lines of code and other documentation, stop and escalate. This ExecPlan
   file, `bun.lock`, generated `*.dfy.gen` files, and a regenerated `typos.toml`
   are excluded from both counts.
@@ -575,8 +575,8 @@ obligation it must break.
 
 The scanner reads the stylesheet one UTF-16 code unit at a time. The model is a
 state machine with states `Normal`, `Slash`, `Comment`, `CommentStar`, `Str(q)`
-and `StrEsc(q)` for each quote `q` in `"` and `'`, `NormalEsc`, `UrlPre`, and
-`Url`. Its transitions are:
+and `StrEsc(q)` for each quote `q` in `"` and `'`, `NormalEsc`, `UrlPre`,
+`Url`, and `UrlEsc`. Its transitions are:
 
 1. Rule 0 (escapes): in `Normal`, `\` moves to `NormalEsc`; any next code unit
    returns to `Normal`. The escaped code unit takes part in no other rule.
@@ -597,8 +597,11 @@ and `StrEsc(q)` for each quote `q` in `"` and `'`, `NormalEsc`, `UrlPre`, and
    leaves the state unchanged. A closing `)` ends an empty URL immediately,
    returning to `Normal`. Thus `url().tab_tab{}` exposes `.tab_tab` to rule 4.
    Reprocess a quote in `Normal` so rule 2 handles quoted URLs, including `)`
-   inside them. Any other code unit enters `Url`. In `Url`, `)` returns to
-   `Normal` and anything else stays.
+   inside them. In either `UrlPre` or `Url`, a `\` enters `UrlEsc`. The next
+   code unit returns to `Url` without closing the URL, even if it is `)`.
+   Otherwise, `)` returns to `Normal` and any other code unit enters or stays in
+   `Url`. Thus `url(a\).tab_tab).live` exposes only `.live`, whereas
+   `url(a\\).live` closes after the paired backslashes.
 5. Rule 4 (tokens): in `Normal`, at index `i` where `css[i]` is `.` and the
    code units after it form an identifier start, a dot-identifier token starts
    at `i`. An identifier start is a letter, `_`, a code unit at or above
@@ -1460,6 +1463,11 @@ throws. Observer failures produce a bounded diagnostic and delivery still
 returns the decorated configuration.
 
 ## Revision note
+
+- On 30 December 2026 the maintainer extended rule 3 to consume escapes in
+  unquoted URLs, approved 37 counted files on #443 and 5,400 net lines across
+  the six issues, and retained the 100-file total and all proof obligations.
+  The scanner property suite also covers attribution and reporter histories.
 
 - On 29 December 2026 the maintainer approved 36 counted files on #443 and
   5,300 net lines across the six issues for the delivery command, diagnostics
