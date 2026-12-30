@@ -35,8 +35,9 @@ test('delivery sampling uses injected picture and write-count reads', async () =
   writer.resolve(schedule);
   const result = await delivery;
   expect(result.schedule).toBe(schedule);
-  expect(result.filmstrip.length).toBeGreaterThanOrEqual(2);
-  expect(result.filmstrip[0]).toEqual({hash: digest(image), writeCount: 3, elapsed: 0});
+  expect(events).toEqual(['picture', 'writes', 'picture', 'writes']);
+  const frame = {hash: digest(image), writeCount: 3, elapsed: 0};
+  expect(result.filmstrip).toEqual([frame, frame]);
 });
 
 test('checkpoint capture uses injected paint and picture reads until a current frame', async () => {
