@@ -373,8 +373,9 @@ automatic.
 A selection can disappear if text wraps differently, selected lines leave
 scrollback or an application uses the alternate screen. Velocetty keeps a
 selection that survives the resize. If xterm clears it, Velocetty restores it
-only when the original cells and text still match. Copy important text before
-resizing to avoid losing it in those cases.
+only when the original cells and text still match and the complete wrapped
+lines span at most 1,024 rows. Copy important text before resizing. See the
+[4.0.0 migration notes](migration-settings-tab.md#terminal-selections).
 
 ## Keyboard shortcuts
 

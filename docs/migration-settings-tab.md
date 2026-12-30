@@ -70,3 +70,9 @@ The search box and notification badge follow `uiFontFamily`. On Windows, the
 Maximize button displays an outlined square when the window is at its normal
 size. Switching back from Settings keeps the first terminal row clear of the
 tabs.
+
+## Terminal selections
+
+When resizing a pane, Velocetty now tries to restore a cleared selection if the
+original text and cells still match. To keep resizing responsive, it tracks up
+to 1,024 rows including wrapped lines. Copy longer selections before resizing.

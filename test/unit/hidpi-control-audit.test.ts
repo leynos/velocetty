@@ -1,4 +1,5 @@
 /** @file Reconcile reported negative controls with independent archived pixels. */
+import {zoomTolerance} from '../replay/hidpi/qualification/inspect';
 import {expect, test} from 'bun:test';
 import {auditZoom, auditEnlargement} from '../replay/hidpi/qualification/control-audit';
 import {auditTitle} from '../replay/hidpi/qualification/title-audit';
@@ -19,6 +20,8 @@ test('zoom counts must agree with both the returned and stale images', async () 
   };
   const valid = {changed: 1, stale: 224};
   await auditZoom(read, valid, 1);
+  // A forged step budget must not excuse one changed pixel on a stable display.
+  await expect(auditZoom(read, valid, zoomTolerance({tolerance: 0}, {tolerance: 200}))).rejects.toThrow();
   await expect(auditZoom(read, {...valid, stale: 223}, 1)).rejects.toThrow('counts');
   await expect(auditZoom(async () => reference, valid, 0)).rejects.toThrow('stale');
 });

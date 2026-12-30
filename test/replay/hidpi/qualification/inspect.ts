@@ -93,6 +93,12 @@ async function inspectStep(request: Trial, sample: ZoomStep, index: number) {
   return record;
 }
 
+/** A zoom sample can tighten the verified static budget, never widen it.
+ * Example: zoomTolerance({tolerance: 1}, {tolerance: 100}) returns 1.
+ */
+export const zoomTolerance = (baseline: Pick<Terminal, 'tolerance'>, sample: Pick<z.infer<typeof step>, 'tolerance'>) =>
+  Math.min(baseline.tolerance, sample.tolerance);
+
 async function inspectCycle(request: Trial, {report, baselineCells}: Awaited<ReturnType<typeof inspectGrid>>) {
   const {steps, control} = cycle.parse(await read(request.terminal, 'scale-cycle.json'));
   const records = await Promise.all(steps.map((sample, index) => inspectStep(request, sample, index)));
@@ -106,9 +112,9 @@ async function inspectCycle(request: Trial, {report, baselineCells}: Awaited<Ret
     baselineCells,
     records.map((item) => item.state.cells)
   );
-  if (control.stale <= records[2].tolerance || control.changed > records[2].tolerance)
-    throw new Error('Invalid stale control');
-  await withControlImages(request.terminal, (load) => auditZoom(load, control, records[2].tolerance));
+  const tolerance = zoomTolerance(report, records[2]);
+  if (control.stale <= tolerance || control.changed > tolerance) throw new Error('Invalid stale control');
+  await withControlImages(request.terminal, (load) => auditZoom(load, control, tolerance));
   return {stale: control.stale, longestMs: Math.max(...records.map((item) => item.telemetry.longestFrameMs))};
 }
 

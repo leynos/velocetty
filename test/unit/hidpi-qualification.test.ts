@@ -192,18 +192,21 @@ test('the CLI holds incomplete audits and rejects contradictory manifests', () =
   expect(run([recorded, recorded]).exitCode).toBe(2);
 });
 
-test('the audit holds when a configured workload folder is unreadable', () => {
-  using root = temporaryFolder();
-  const missing = path.join(root.folder, 'missing-workload');
-  const file = path.join(root.folder, 'input.json');
-  writeFileSync(file, JSON.stringify({rows: [recorded], fourPane: {folder: missing, bundle}}));
-  const response = Bun.spawnSync([process.execPath, 'test/replay/hidpi/qualification/run.ts', 'audit', file]);
-  expect(response.exitCode).toBe(1);
-  const result = JSON.parse(response.stdout.toString());
-  expect(result.stress).toBeNull();
-  expect(result.holds).toContain('Four-pane evidence missing');
-  expect(response.stdout.toString()).not.toContain(missing);
-});
+for (const workloadBundle of [bundle, 'b'.repeat(64)]) {
+  test(`an unreadable workload reports package mismatch independently (match=${workloadBundle === bundle})`, () => {
+    using root = temporaryFolder();
+    const missing = path.join(root.folder, 'missing-workload');
+    const file = path.join(root.folder, 'input.json');
+    writeFileSync(file, JSON.stringify({rows: [recorded], fourPane: {folder: missing, bundle: workloadBundle}}));
+    const response = Bun.spawnSync([process.execPath, 'test/replay/hidpi/qualification/run.ts', 'audit', file]);
+    expect(response.exitCode).toBe(1);
+    const result = JSON.parse(response.stdout.toString());
+    expect(result.stress).toBeNull();
+    expect(result.holds).toContain('Four-pane evidence missing');
+    expect(result.holds.includes('Workload package absent from display trials')).toBe(workloadBundle !== bundle);
+    expect(response.stdout.toString()).not.toContain(missing);
+  });
+}
 
 test('four-pane recovery needs a full timeline, validated sentinels and bounded contexts', async () => {
   using root = temporaryFolder();
