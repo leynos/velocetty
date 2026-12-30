@@ -97,17 +97,27 @@ export async function observeTerminalResizes(page: Page) {
   };
 }
 
-/** Selects the current terminal buffer and returns the selected text. */
-export const selectAllTerminalText = (page: Page): Promise<string> => readSelection(page, true);
+const sentinel = 'SETTINGS_SELECTION_PRESERVATION_SENTINEL';
+const paddedSentinel = `${sentinel}   `;
+
+/** Check the real trailing spaces before using each selection as a baseline. */
+export async function selectAllTerminalText(page: Page): Promise<string> {
+  const selection = await readSelection(page, true);
+  expect(selection.split(/\r?\n/)).toContain(paddedSentinel);
+  return selection;
+}
 
 /** Reads the current xterm selection without changing it. */
 export const readTerminalSelection = (page: Page): Promise<string> => readSelection(page, false);
 
 /** Writes a unique terminal line and selects its scrollback before Settings opens. */
-export async function seedTerminalSelection(page: Page): Promise<{selection: string; sentinel: string}> {
-  const sentinel = 'SETTINGS_SELECTION_PRESERVATION_SENTINEL';
+export async function seedTerminalSelection(page: Page, rows: number): Promise<{selection: string; sentinel: string}> {
   await page.locator('.xterm-helper-textarea').first().focus();
-  await page.keyboard.type(`echo ${sentinel}`);
+  // Empty viewport padding disappears on shrink. Fill a screen with real
+  // lines, including explicit spaces that selectAll must preserve verbatim.
+  await page.keyboard.type(
+    `(i=${rows}; while [ "$i" -gt 0 ]; do echo row; i=$((i-1)); done); printf '${paddedSentinel}\\n'`
+  );
   await page.keyboard.press('Enter');
   await expect
     .poll(

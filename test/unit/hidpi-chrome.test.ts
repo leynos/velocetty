@@ -1,4 +1,5 @@
 /** @file Validate native-pixel crop boundaries and calibrate synthetic title damage. */
+import {readFile} from 'node:fs/promises';
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
@@ -93,4 +94,13 @@ test('missing calibration or a different rendering setup cannot silently certify
   for (const change of [{electron: '46.0.0'}, {zoom: 1.25}, {fixtureId: 'other'}]) {
     await expect(loadTitleReference(2, {...setup, ...change})).rejects.toThrow();
   }
+});
+
+test('a valid 2× PNG with the right dimensions and a different digest cannot replace the title', async () => {
+  const blurred = await readFile(new URL('../../docs/evidence/hidpi-chrome/blurred-title.png', import.meta.url));
+  const original = await loadTitleReference(2, setup);
+  // The committed blur control has the same PNG signature and complete IHDR chunk.
+  expect(blurred.subarray(0, 33)).toEqual(original.subarray(0, 33));
+  expect(blurred).not.toEqual(original);
+  await expect(loadTitleReference(2, setup, async () => blurred)).rejects.toThrow('Changed title reference');
 });

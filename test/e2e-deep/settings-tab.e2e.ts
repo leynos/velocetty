@@ -335,7 +335,7 @@ test('settings tab edits, validates, and resets the config file', async ({page: 
     // settings activation, not a geometry change.
     const initialViewport = await resizeSettingsWindow(window, app, normalSettingsWindowSize);
     const sizeBefore = await readSettledTerminalSize(window);
-    const terminalState = await seedTerminalSelection(window);
+    const terminalState = await seedTerminalSelection(window, Number(sizeBefore.split(' ')[0]));
     expect(terminalState.selection).toContain(terminalState.sentinel);
 
     // The preferences shortcut opens the settings tab. The key bindings are

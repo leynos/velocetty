@@ -100,9 +100,14 @@ window at the same zoom. It then restores the original zoom and viewport and
 repeats the layout check. The test also preserves a selected terminal sentinel
 and its scrollback across Settings visits and viewport changes, checks the
 PTY-reported grid on return, and checks that grid again after restoring the
-viewport. A separate fullscreen and restore cycle checks the Settings layout
-after each transition. Bare Xvfb can acknowledge fullscreen without resizing
-the window. Its state flags do not qualify native fullscreen placement.
+viewport. The fixture fills one screen before printing the sentinel. This keeps
+disposable blank rows out of the selection when the viewport shrinks. It
+compares all selected text exactly, including three spaces printed at the end
+of the sentinel line.
+
+A separate fullscreen and restore cycle checks the Settings layout after each
+transition. Bare Xvfb can acknowledge fullscreen without resizing the window.
+Its state flags do not qualify native fullscreen placement.
 
 A Linux/Xvfb integration probe at 1280 × 800 and device pixel ratio 1 measured
 the unchanged layout with the strip ending at 68.98 CSS pixels, the heading

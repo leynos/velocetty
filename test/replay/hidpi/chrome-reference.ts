@@ -18,11 +18,15 @@ const fixture = z.object({
 });
 
 /** Example: loadTitleReference(1.25, setup) verifies the independent 125% PNG before decoding. */
-export async function loadTitleReference(scale: number, setup: {electron: string; zoom: number; fixtureId: string}) {
+export async function loadTitleReference(
+  scale: number,
+  setup: {electron: string; zoom: number; fixtureId: string},
+  readPng: (file: URL) => Promise<Buffer<ArrayBuffer>> = readFile
+) {
   fixture.parse(setup);
   const reference = references.get(scale);
   if (!reference) throw new Error('No calibrated title reference for this display scale');
-  const png = await readFile(new URL(`../../../docs/evidence/hidpi-chrome/${reference.file}`, import.meta.url));
+  const png = await readPng(new URL(`../../../docs/evidence/hidpi-chrome/${reference.file}`, import.meta.url));
   if (digest(png) !== reference.sha256) throw new Error('Changed title reference');
   return png;
 }
