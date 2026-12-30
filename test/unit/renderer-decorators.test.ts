@@ -2,6 +2,7 @@
  * @file Exercise browser decorator staging and atomic replacement with real ES modules.
  * Only still-enabled entries may reuse a previous module after a failed import.
  */
+import {retainedDecoratorSource} from '../testUtils/retained-decorator';
 import {expect, mock, spyOn, test} from 'bun:test';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
@@ -299,11 +300,7 @@ async function prepareReload(fixture: DecoratorFixture, hooks: string[], notices
   const reloadGate = deferred();
   Reflect.set(globalThis, startedMarker, reloadStarted.release);
   Reflect.set(globalThis, gateMarker, reloadGate.promise);
-  const retained = makeEntry(
-    root,
-    'retained',
-    `export default {decorateTab(C){globalThis.${marker}.push('retained');return C;}};`
-  );
+  const retained = makeEntry(root, 'retained', retainedDecoratorSource(marker));
   return {plugins, renderTerm, reloadStarted, reloadGate, retained, failure};
 }
 
@@ -349,7 +346,8 @@ test('partial reload unloads disabled hooks and activates valid peers once stagi
     currentEntries = [retained, partialEntry(fixture)];
     await plugins.reload();
     renderTerm('Header');
-    expect(hooks).toEqual(['old', 'pending', 'new', 'unloaded', 'partial']);
+    const loaded = ['old', 'pending', 'new', 'unloaded', 'partial'];
+    expect(hooks).toEqual(loaded);
     expect(notices.at(-1)?.body).toContain('Plugin retained failed to load');
     renderTerm('Tab');
     expect(hooks.at(-1)).toBe('retained');
@@ -367,7 +365,7 @@ test('partial reload unloads disabled hooks and activates valid peers once stagi
     currentEntries = [makeEntry(root, 'bad-array', 'export default [];')];
     await plugins.reload();
     renderTerm('Header');
-    expect(hooks).toEqual(['old', 'pending', 'new', 'unloaded', 'partial', 'retained', 'still-active', 'removed']);
+    expect(hooks).toEqual([...loaded, 'retained', 'still-active', 'retired', 'removed']);
   } finally {
     Reflect.deleteProperty(globalThis, marker);
     Reflect.deleteProperty(globalThis, startedMarker);
