@@ -55,10 +55,13 @@ existing rows.
 The replay host activates a session and synchronously delivers its initial
 `data` event before `send(open)` returns. If a host exits while opening,
 earlier data events are followed by `exit` in dispatch order, still within the
-open call. Listener exceptions propagate through the current `send`. On `exit`,
-`connectSession` disables input, unsubscribes and sends one `close` in that
-order. A future network adapter must validate the wire format and never resend
-uncertain input.
+open call. Input sent from a listener waits behind the current data for the
+same session. A nested close finishes delivering queued data before publishing
+exit. During that drain the host accepts credits and repeated closes, but no
+new input or resizes. Listener exceptions propagate through the current `send`.
+On `exit`, `connectSession` disables input, unsubscribes and sends one `close`
+in that order. A future network adapter must validate the wire format and never
+resend uncertain input.
 
 ## Replay and limitations
 
