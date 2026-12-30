@@ -1,7 +1,7 @@
 /** @file Tracks unparsed PTY bytes for SessionOutputChannel and requests pause or resume. */
 
 import {decideOffsetAdvance, pendingBytes, remainPaused} from './utils/offset-policy';
-import {acceptsCompletion, isOutputByteOffset} from './utils/offset-admission';
+import {acceptsCompletion, acceptsInitialOffsets} from './utils/offset-admission';
 import type {OffsetDecision} from './utils/offset-policy';
 
 export const OUTPUT_HIGH_WATER_BYTES = 512 * 1024;
@@ -17,13 +17,6 @@ export type OutputFlowState = {
   reapplyCount: number;
 };
 export type OutputFlowInitialOffsets = {producedBytes: number; acknowledgedBytes: number};
-
-/** Checks the offset pair before it seeds a flow. Example: produced 2 and acknowledged 1 is valid. */
-function hasValidInitialOffsets(offsets: OutputFlowInitialOffsets): boolean {
-  if (!isOutputByteOffset(offsets.producedBytes)) return false;
-  if (!isOutputByteOffset(offsets.acknowledgedBytes)) return false;
-  return offsets.acknowledgedBytes <= offsets.producedBytes;
-}
 
 /** Backpressure and restore barriers for one terminal stream.
  *
@@ -52,7 +45,8 @@ export class SessionOutputFlow {
     initialOffsets?: OutputFlowInitialOffsets
   ) {
     const offsets = initialOffsets ?? {producedBytes: 0, acknowledgedBytes: 0};
-    if (!hasValidInitialOffsets(offsets)) throw new RangeError('Invalid initial PTY output offsets');
+    if (!acceptsInitialOffsets(offsets.producedBytes, offsets.acknowledgedBytes))
+      throw new RangeError('Invalid initial PTY output offsets');
     this.producedBytes = offsets.producedBytes;
     this.acknowledgedBytes = offsets.acknowledgedBytes;
   }

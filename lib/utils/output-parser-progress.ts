@@ -1,6 +1,6 @@
 /** @file Tracks bytes accepted by xterm and coalesces parser acknowledgements. */
 import {decideOffsetAdvance} from '@shared/offset-policy';
-import {acceptsCompletion, isOutputByteOffset} from '@shared/offset-admission';
+import {acceptsCompletion, acceptsInitialOffsets} from '@shared/offset-admission';
 import type {OffsetDecision} from '@shared/offset-policy';
 
 export type OutputAcknowledgement = (bytes: number) => void;
@@ -8,13 +8,6 @@ export type OutputAcknowledgementScheduler = (callback: () => void) => void;
 export type OutputParserInitialOffsets = {receivedBytes: number; completedBytes: number};
 
 export const scheduleOutputAcknowledgement: OutputAcknowledgementScheduler = (callback) => queueMicrotask(callback);
-
-/** Checks the offset pair before it seeds parser state. Example: received 2 and completed 1 is valid. */
-function hasValidInitialOffsets(offsets: OutputParserInitialOffsets): boolean {
-  if (!isOutputByteOffset(offsets.receivedBytes)) return false;
-  if (!isOutputByteOffset(offsets.completedBytes)) return false;
-  return offsets.completedBytes <= offsets.receivedBytes;
-}
 
 /** Maintains cumulative source offsets while terminal chunks are parsed.
  * Example: recordReceivedBytes(2) reserves two UTF-8 bytes.
@@ -31,7 +24,8 @@ export class OutputParserProgress {
     initialOffsets?: OutputParserInitialOffsets
   ) {
     const offsets = initialOffsets ?? {receivedBytes: 0, completedBytes: 0};
-    if (!hasValidInitialOffsets(offsets)) throw new RangeError('Invalid initial parser output offsets');
+    if (!acceptsInitialOffsets(offsets.receivedBytes, offsets.completedBytes))
+      throw new RangeError('Invalid initial parser output offsets');
     this.receivedBytes = offsets.receivedBytes;
     this.completedBytes = offsets.completedBytes;
   }

@@ -113,17 +113,12 @@ function createOutputBoundary({
   return {outputs, diagnostics};
 }
 
-function createHarness(options: HarnessOptions = {}) {
-  resetFixture();
-  const {transportMock} = createTransportMock();
-  const reports = new Map<string, RestoreReportEvent[]>();
-  const writes = new Map<string, Array<() => void>>();
-  const acknowledgements: unknown[] = [];
-  const barriers: unknown[] = [];
-  const cancellations = new Map<string, number>();
-  const lifecycle: HarnessLifecycle = {events: [], warnings: []};
-  const {outputs, diagnostics: outputDiagnostics} = createOutputBoundary({options, reports, cancellations, lifecycle});
+type TestTransport = ReturnType<typeof createTransportMock>['transportMock'];
 
+function connectRenderer(
+  transportMock: TestTransport,
+  {outputs, diagnostics: outputDiagnostics}: HarnessOutputBoundary
+) {
   const writer = createStore(
     (state = 0) => state,
     applyMiddleware(
@@ -149,7 +144,7 @@ function createHarness(options: HarnessOptions = {}) {
   };
   // SAFETY: The harness uses only synchronous emit, on and listener removal.
   const rendererTransport = transportMock as RendererCommandTransport;
-  const unregisterRenderer = registerRendererTransportListeners({
+  return registerRendererTransportListeners({
     actions,
     outputs,
     outputDiagnostics,
@@ -157,7 +152,9 @@ function createHarness(options: HarnessOptions = {}) {
     store,
     transport: rendererTransport
   });
+}
 
+function connectMain(transportMock: TestTransport, options: HarnessOptions, lifecycle: HarnessLifecycle) {
   const router = new SessionOutputRouter(
     (data) => transportMock.emit('session data', data),
     (payload) => transportMock.emit('session output barrier', payload),
@@ -182,6 +179,23 @@ function createHarness(options: HarnessOptions = {}) {
     }
   );
   router.register(transportMock);
+  return router;
+}
+
+function createHarness(options: HarnessOptions = {}) {
+  resetFixture();
+  const {transportMock} = createTransportMock();
+  const reports = new Map<string, RestoreReportEvent[]>();
+  const writes = new Map<string, Array<() => void>>();
+  const acknowledgements: unknown[] = [];
+  const barriers: unknown[] = [];
+  const cancellations = new Map<string, number>();
+  const lifecycle: HarnessLifecycle = {events: [], warnings: []};
+  const boundary = createOutputBoundary({options, reports, cancellations, lifecycle});
+
+  const {outputs} = boundary;
+  const unregisterRenderer = connectRenderer(transportMock, boundary);
+  const router = connectMain(transportMock, options, lifecycle);
   transportMock.on('session output ack', (payload) => acknowledgements.push(payload));
   transportMock.on('session output barrier', (payload) => barriers.push(payload));
 

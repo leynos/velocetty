@@ -10,3 +10,8 @@ export const isOutputByteOffset = <T>(value: T): value is T & number =>
 export function acceptsCompletion(previous: number, received: number, proposed: number): boolean {
   return isOutputByteOffset(proposed) && admitCompletion(previous, received, proposed) === proposed;
 }
+
+/** Example: acceptsInitialOffsets(5, 3) accepts a completed prefix of three received bytes. */
+export function acceptsInitialOffsets(received: number, completed: number): boolean {
+  return isOutputByteOffset(received) && acceptsCompletion(0, received, completed);
+}

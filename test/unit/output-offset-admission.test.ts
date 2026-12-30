@@ -8,6 +8,25 @@ import {OutputParserProgress} from '../../lib/utils/output-parser-progress';
 const limit = Number.MAX_SAFE_INTEGER;
 const increment = fc.integer({min: 1, max: 32});
 const accepted = (total: number) => ({kind: 'accepted', total}) as const;
+test('producer and parser admit the same initial byte prefixes', () => {
+  const validOffsets = [0, 1, limit];
+  const offsets = [...validOffsets, -1, 1.5, limit + 1, Number.NaN, Number.POSITIVE_INFINITY];
+  for (const total of offsets) {
+    for (const prefix of offsets) {
+      const flow = () => new SessionOutputFlow(() => {}, undefined, {producedBytes: total, acknowledgedBytes: prefix});
+      const parser = () => new OutputParserProgress(undefined, {receivedBytes: total, completedBytes: prefix});
+      const validPair = [total, prefix].every((offset) => validOffsets.includes(offset));
+      if (validPair && prefix <= total) {
+        expect(flow).not.toThrow();
+        expect(parser).not.toThrow();
+      } else {
+        expect(flow).toThrow(RangeError);
+        expect(parser).toThrow(RangeError);
+      }
+    }
+  }
+});
+
 test('cumulative source offsets remain exact or close before rounding', () => {
   fc.assert(
     fc.property(
