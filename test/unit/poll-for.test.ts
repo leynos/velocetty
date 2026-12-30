@@ -112,16 +112,17 @@ test.serial('pollForElement rejects a pre-aborted signal before searching', asyn
   const cleanup = await setupHappyDom();
   const container = document.createElement('div');
   const controller = new AbortController();
-  controller.abort();
+  const reason = Symbol('before lookup');
+  controller.abort(reason);
   const query = spyOn(container, 'querySelector');
   const observer = installRecordingObserver();
   const timer = spyOn(globalThis, 'setTimeout');
 
   try {
-    await expect(pollForElement(container, 'span', {signal: controller.signal})).rejects.toHaveProperty(
-      'name',
-      'AbortError'
-    );
+    await expect(pollForElement(container, 'span', {signal: controller.signal})).rejects.toMatchObject({
+      name: 'AbortError',
+      cause: reason
+    });
     expect(query).not.toHaveBeenCalled();
     expect(observer.record.created).toBe(0);
     expect(timer).not.toHaveBeenCalled();
@@ -151,8 +152,9 @@ for (const outcome of ['abort', 'timeout', 'success', 'observer failure'] as con
       const handles = startTimer.mock.results.map((result) => result.value);
       expect(handles).toHaveLength(outcome === 'observer failure' ? 1 : 2);
       if (outcome === 'abort') {
-        controller.abort();
-        await expect(waiter).rejects.toHaveProperty('name', 'AbortError');
+        const reason = Symbol('while waiting');
+        controller.abort(reason);
+        await expect(waiter).rejects.toMatchObject({name: 'AbortError', cause: reason});
       } else if (outcome === 'timeout') {
         await expect(waiter).rejects.toThrow('pollForElement: "span" not found within 5 ms');
       } else if (outcome === 'success') {

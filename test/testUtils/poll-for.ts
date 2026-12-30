@@ -35,6 +35,16 @@ export type PollForElementOptions = {
   readonly signal?: AbortSignal;
 };
 
+// DOMException constructor options differ between runtimes. Match Error.cause
+// without depending on a third argument or making the reason enumerable.
+const abortError = (selector: string, signal: AbortSignal | undefined): DOMException => {
+  const error = new DOMException(`pollForElement: "${selector}" aborted`, 'AbortError');
+  if (signal && 'reason' in signal) {
+    Object.defineProperty(error, 'cause', {value: signal.reason, writable: true, configurable: true});
+  }
+  return error;
+};
+
 /** Selects the observer supplied by the container's DOM, if available. */
 const mutationObserverFor = (container: Node & ParentNode): MutationObserverConstructor | undefined => {
   const containerDocument = getContainerDocument(container);
@@ -78,9 +88,7 @@ class ElementWait<T extends Element> {
   };
 
   private rejectOnAbort = (): void => {
-    this.settle(() =>
-      this.request.reject(new DOMException(`pollForElement: "${this.request.selector}" aborted`, 'AbortError'))
-    );
+    this.settle(() => this.request.reject(abortError(this.request.selector, this.request.signal)));
   };
 
   private resolveIfPresent = (): boolean => {
@@ -156,7 +164,7 @@ export const pollForElement = <T extends Element = Element>(
     const normalizedOptions = isNumber(options) ? {timeoutMs: options} : options;
     const {signal, timeoutMs = 2000} = normalizedOptions;
     if (signal?.aborted) {
-      reject(new DOMException(`pollForElement: "${selector}" aborted`, 'AbortError'));
+      reject(abortError(selector, signal));
       return;
     }
     const existing = container.querySelector<T>(selector);
