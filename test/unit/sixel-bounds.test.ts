@@ -207,3 +207,16 @@ test('malformed dimensions have bounded diagnostics and independent terminal cou
   });
   expect(createGuardState().metrics.snapshot()).toMatchObject({rejected: 0, disabledHandlers: 0});
 });
+
+test('reloading images on one terminal keeps a shared handler wrapped only once', () => {
+  const handler = {unhook: () => true};
+  class Images {
+    readonly _handlers = new Map([['sixel', handler]]);
+    dispose() {}
+  }
+  const terminal = {loadAddon: () => {}};
+  expect(loadImages(terminal, true, Images)).toEqual({status: 'loaded'});
+  const guarded = handler.unhook;
+  expect(loadImages(terminal, true, Images)).toEqual({status: 'loaded'});
+  expect(handler.unhook).toBe(guarded);
+});

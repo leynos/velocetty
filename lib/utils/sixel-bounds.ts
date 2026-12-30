@@ -16,6 +16,7 @@ import {
 import {DEFAULT_SIXEL_LIMITS, type SixelLimits} from './sixel-raster-policy';
 
 type DisposableAddon = {dispose: () => void};
+type ImageTerminal<T extends DisposableAddon> = {loadAddon(addon: T): void};
 type SixelAddonConstructor<T extends DisposableAddon> = new (options: {pixelLimit: number}) => T;
 
 export type SixelProtectionResult =
@@ -32,6 +33,18 @@ export type SixelLoadOptions = Readonly<{
   limits?: SixelLimits;
   report?: SixelDiagnosticReporter;
 }>;
+
+// An add-on can be registered again on the same terminal. Reuse its guard
+// without extending the lifetime of a closed terminal.
+const terminalGuards = new WeakMap<ImageTerminal<DisposableAddon>, GuardState>();
+
+function guardFor(terminal: ImageTerminal<DisposableAddon>): GuardState {
+  const existing = terminalGuards.get(terminal);
+  if (existing) return existing;
+  const state = createGuardState();
+  terminalGuards.set(terminal, state);
+  return state;
+}
 
 const reportSixelWarning: SixelDiagnosticReporter = (diagnostic) => {
   console.warn(`[sixel] ${diagnostic.category}`, diagnostic);
@@ -76,7 +89,7 @@ export function protectImages(
  * loadImages(terminal, true, ImageAddon); // {status: 'loaded'}
  */
 export function loadImages<T extends DisposableAddon>(
-  terminal: {loadAddon(addon: T): void},
+  terminal: ImageTerminal<T>,
   enabled: boolean,
   Images: SixelAddonConstructor<T>,
   options: SixelLoadOptions = {}
@@ -87,7 +100,7 @@ export function loadImages<T extends DisposableAddon>(
   const images = new Images({pixelLimit: limits.pixels});
   terminal.loadAddon(images);
 
-  const protection = protectImages(images, {...options, state: options.state ?? createGuardState()});
+  const protection = protectImages(images, {...options, state: options.state ?? guardFor(terminal)});
   if (protection.status === 'unsupported') {
     images.dispose();
     return protection;
