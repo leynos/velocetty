@@ -91,9 +91,8 @@ function startRenderer(
 
 test('switching to silence cancels a pending bell load', async () => {
   const pending = Promise.withResolvers<string | null>();
-  const initial = soundConfig();
   const silence = soundConfig({bell: false, bellSoundURL: null});
-  const renderer = startRenderer([initial, silence], () => pending.promise);
+  const renderer = startRenderer([soundConfig(), silence], () => pending.promise);
 
   renderer.deliver();
   expect(renderer.dispatches.map(({kind}) => kind)).toEqual(['load', 'reload']);
@@ -137,12 +136,11 @@ test('disposing the renderer cancels a pending bell load', async () => {
 
 async function settleAudio(
   event: string,
-  requests: PendingAudio[],
+  request: PendingAudio | undefined,
   active: PendingAudio | undefined,
   dispatches: Dispatch[]
 ) {
   const before = dispatches.length;
-  const request = requests.shift();
   if (event === 'resolve') request?.resolve(request.url);
   else request?.reject(new Error('read failed'));
   await new Promise<void>((resolve) => setImmediate(resolve));
@@ -173,20 +171,31 @@ function bellTrial() {
   return {renderer, requests, deliver, active: () => current};
 }
 
+test('an older read completing last cannot overwrite the published bell', async () => {
+  const {renderer, requests, deliver, active} = bellTrial();
+  deliver(1, true, false);
+  await settleAudio('resolve', requests.pop(), active(), renderer.dispatches);
+  await settleAudio('resolve', requests.pop(), active(), renderer.dispatches);
+  expect(renderer.dispatches.at(-1)?.config.bellSound).toBe('base64,1.wav');
+  renderer.dispose();
+});
+
 test('only the latest live delivery may publish asynchronous audio', async () => {
-  const steps = fc.array(fc.constantFrom('sound', 'silence', 'resolve', 'reject', 'dispose'), {maxLength: 24});
+  const eventKind = fc.constantFrom('sound', 'silence', 'resolve', 'reject', 'dispose');
+  const steps = fc.array(fc.tuple(eventKind, fc.nat(24)), {maxLength: 24});
   await fc.assert(
     fc.asyncProperty(steps, async (events) => {
       const {renderer, requests, deliver, active} = bellTrial();
       let disposed = false;
-      for (const [index, event] of events.entries()) {
+      for (const [index, [event, choice]] of events.entries()) {
         if (event === 'dispose') {
           disposed = true;
           renderer.dispose();
         } else if (['sound', 'silence'].includes(event)) {
           deliver(index, event === 'sound', disposed);
         } else {
-          await settleAudio(event, requests, disposed ? undefined : active(), renderer.dispatches);
+          const [request] = requests.splice(choice % Math.max(1, requests.length), 1);
+          await settleAudio(event, request, disposed ? undefined : active(), renderer.dispatches);
         }
       }
       renderer.dispose();

@@ -40,7 +40,7 @@ const guidanceByGroup: Record<RetiredHookGroup, string> = {
   'split-pane': 'Use the supported .term_* hooks for terminal pane styling.',
   'terminal-layout': 'Use the supported .term_* hooks for terminal styling.',
   notification: 'No supported notification selector replaces this class.',
-  application: 'Use #hyper to scope application-level styles.'
+  application: 'Use & for the application root. Custom CSS is already scoped to #hyper.'
 };
 
 const namesByGroup: Record<RetiredHookGroup, readonly string[]> = {

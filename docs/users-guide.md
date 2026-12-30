@@ -273,7 +273,7 @@ than whitespace, even a comment. Restarting repeats the warning. Move the rules
 to `css` and clear all `termCSS` values. Adding one back triggers a new
 warning, even in the same run.
 
-Supported selectors are `#hyper`, `.fullScreen`, `.term_fit`, `.term_term`,
+Custom CSS is scoped to `#hyper`. Use `.fullScreen`, `.term_fit`, `.term_term`,
 `.term_active` and `.term_wrapper`. Upstream xterm owns the `.xterm*` classes.
 Other generated names may change. Warnings list up to five retired names
 alphabetically and recur when findings change. They leave CSS intact. Compare
@@ -293,7 +293,7 @@ plug-in changes.
 | Split pane      | No layout or divider hook. Style terminal contents only.          |
 | Terminal layout | Use `.term_fit`, `.term_term`, `.term_active` or `.term_wrapper`. |
 | Notification    | No supported replacement.                                         |
-| Application     | Scope application rules to `#hyper`.                              |
+| Application     | Use `&` for the root. Writing `#hyper` repeats the scope.         |
 
 ### Inline sixel images
 

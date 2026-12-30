@@ -22,7 +22,7 @@ import {
   createRendererConfigCommand,
   windowCssCommands
 } from './plugin-css-composition';
-import {initializePluginCssBeforeFirstWindow, inspectingWindowFactory} from './plugin-css-lifecycle';
+import {initializePluginCssBeforeFirstWindow} from './plugin-css-lifecycle';
 import notify from './notify';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
@@ -232,12 +232,9 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
 
 function initializeWindows(createWindow: NonNullable<typeof app.createWindow>, makeMenu: () => void) {
   initializePluginCssBeforeFirstWindow({
-    bindInspectingWindowFactory: () => {
-      app.createWindow = inspectingWindowFactory(inspectPluginCss, createWindow);
-    },
-    bindWindowFactory: () => {
-      app.createWindow = createWindow;
-    },
+    app,
+    createWindow,
+    inspectPluginCss,
     registerWindowLifecycle: () => registerWindowLifecycle(createWindow),
     onApp: () => plugins.onApp(app),
     makeMenu,

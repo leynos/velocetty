@@ -2,6 +2,7 @@
 import {readFileSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {expect, test} from 'bun:test';
+import stylis from 'stylis';
 
 import {scanClassTokens} from '../../app/config/custom-css/css-class-tokens';
 import {
@@ -34,10 +35,21 @@ test('supported hooks are the six published Velocetty selectors', () => {
   ]);
 });
 
+test('the application migration targets the existing root exactly once', () => {
+  const guidance = findRetiredStyleHooks('.hyper_main{}').at(0)?.hook.guidance;
+  const root = guidance?.match(/^Use (\S+) for the application root/)?.at(1);
+  expect(root).toBe('&');
+  expect(stylis('#hyper', `${root} { color: red; }`)).toBe('#hyper{color:red;}');
+});
+
 test('retired names are well formed and distinct from supported and generated names', () => {
   const names = RETIRED_STYLE_HOOKS.map(({className}) => className);
   const supported = new Set(SUPPORTED_STYLE_HOOKS.map(({selector}) => selector.slice(1)));
   const generated = generatedNames();
+  const guide = readFileSync(new URL('../../docs/migration-custom-css.md', import.meta.url), 'utf8');
+  const list = guide.split('## All retired class names')[1]?.split('## ')[0] ?? '';
+  const documented = Array.from(list.matchAll(/`\.([\w]+)`/g), ([, name]) => name);
+  expect(names.toSorted()).toEqual(documented.toSorted());
   expect(names).toHaveLength(53);
   expect(new Set(names).size).toBe(names.length);
   for (const name of names) {
