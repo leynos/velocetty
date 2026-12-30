@@ -172,10 +172,13 @@ file in an editor, see
 
 ### Opening settings
 
-Choose **Preferences…** from the menu, or press `Ctrl+,` (`Cmd+,` on macOS). A
-**Settings** tab appears after your terminal tabs and the search box has focus.
-Your terminals keep running; opening settings does not resize, write to, or
-close them.
+Choose **Preferences…** from the menu, or press `Ctrl+,` (`Cmd+,` on macOS).
+**Settings** opens after the terminal tabs in the window where you invoked
+Preferences. The search box has focus. Opening Preferences again selects that
+window's existing Settings tab.
+
+Your terminals keep running. Opening Settings leaves their size and input
+unchanged.
 
 If no window is open — for example when the macOS application menu is used with
 every window closed — Velocetty opens a window with the settings tab active.
