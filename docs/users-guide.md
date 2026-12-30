@@ -285,7 +285,7 @@ followed by a space. A second drop needs its own separating space. Velocetty
 declines drops in a partial word. Quotes, cursor movement, history recall and
 other complex edits make the position uncertain. At a shell prompt, cancel the
 edit with Ctrl+C before trying again. Velocetty tracks simple input boundaries
-without saving what you type. It cannot inspect the shell’s private line
+without retaining typed input. It cannot inspect the shell’s private line
 editor, so check the prompt before dropping.
 
 On Unix, Velocetty quotes the path for the foreground shell. On Linux it

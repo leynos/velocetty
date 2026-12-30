@@ -113,3 +113,12 @@ test('a drop consumes one boundary, and an ordinary space or a fresh line starts
   send('four');
   expect(writes).toEqual(['cat', ' ', "'one'", ' ', "'three'", '\r', "'four'"]);
 });
+
+test('Enter inside an open quote does not establish a fresh argument', () => {
+  const {send, writes, reports} = fixture({process: 'bash'});
+  send("cat '", false);
+  send('\r', false);
+  send('file');
+  expect(writes).toEqual(["cat '", '\r']);
+  expect(reports).toEqual([['uncertain-boundary', 'unknown']]);
+});

@@ -38,8 +38,9 @@ async function waitUntil(predicate, message) {
 }
 
 try {
-  // Read a script directly from the PTY so no helper shares the foreground group.
-  pty.write('stty -echo; pwsh -NoProfile -NoLogo -NonInteractive -File -\r');
+  // Supply redirected stdin without putting the forwarding helper in the
+  // shell's foreground group. PowerShell otherwise queries the cursor.
+  pty.write('stty -echo; pwsh -NoProfile -NoLogo -NonInteractive -Command - < <(setsid cat)\r');
   await waitUntil(() => pty.process.endsWith('pwsh'), 'PowerShell did not own the foreground PTY');
 
   pty.write('function Read-Drop { ConvertTo-Json -Compress -InputObject $args }; Read-Drop ');
