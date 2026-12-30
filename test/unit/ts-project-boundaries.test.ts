@@ -38,3 +38,10 @@ test('typecheck project inherits noImplicitOverride from the strict base', async
   expect(baseConfig).toHaveProperty('compilerOptions.noImplicitOverride', true);
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noImplicitOverride');
 });
+
+test('the compiler resolves noImplicitOverride for the typecheck project', () => {
+  const result = Bun.spawnSync(['bunx', 'tsgo', '--showConfig', '--project', 'tsconfig.typecheck.json']);
+  expect(result.exitCode, result.stderr.toString()).toBe(0);
+  const config: unknown = JSON.parse(result.stdout.toString());
+  expect(config).toHaveProperty('noImplicitOverride', true);
+});
