@@ -44,8 +44,8 @@ export const windowsPasteHandler =
   (event: {preventDefault(): void}, input: Shortcut) => {
     if (!isPasteKey(input)) return;
     const item = getItem();
-    if (!item?.enabled || item.registerAccelerator !== false || item.accelerator?.toLowerCase() !== standardPaste)
-      return;
+    if (!item?.enabled || item.registerAccelerator !== false) return;
+    if (item.accelerator?.toLowerCase() !== standardPaste) return;
     event.preventDefault();
     if (!input.isAutoRepeat) paste();
   };

@@ -50,6 +50,19 @@ class InvalidSessionExtraOptionsError extends Error {
 /** Supplies output services for a window without coupling the window to their owner. */
 export type WindowOutputDependencies = Readonly<{diagnostics: BackpressureDiagnosticsPort}>;
 
+function configureWindowContents(window: BrowserWindow) {
+  remoteEnable(window.webContents);
+  if (process.platform === 'win32') {
+    window.webContents.on(
+      'before-input-event',
+      windowsPasteHandler(
+        () => Menu.getApplicationMenu()?.getMenuItemById(pasteItemId),
+        () => window.webContents.paste()
+      )
+    );
+  }
+}
+
 const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
   .object({
     cwd: z.string().optional(),
@@ -189,17 +202,7 @@ export function newWindow(
 
   window.profileName = profileName;
 
-  // Enable remote module on this window
-  remoteEnable(window.webContents);
-  if (process.platform === 'win32') {
-    window.webContents.on(
-      'before-input-event',
-      windowsPasteHandler(
-        () => Menu.getApplicationMenu()?.getMenuItemById(pasteItemId),
-        () => window.webContents.paste()
-      )
-    );
-  }
+  configureWindowContents(window);
 
   window.uid = classOpts.uid;
 
