@@ -2,6 +2,7 @@
  * @file Verify the rapid PTY workload and its independent parser and image comparisons.
  * These focused cases keep the generated trace separate from the frozen baseline fixture.
  */
+import {createHash} from 'node:crypto';
 import fc from 'fast-check';
 import {describe, expect, test} from 'bun:test';
 import {compareRapidCaptures, rapidComparisonMatches, type RapidCapture} from '../runtime-smoke/rapid-observation';
@@ -173,6 +174,8 @@ describe('rapid PTY trace', () => {
     expect(first.bytes).toEqual(second.bytes);
     expect(first.bytes).toHaveLength(447);
     expect(first.sha256).toBe(second.sha256);
+    const expectedDigest = createHash('sha256').update(first.bytes).digest('hex');
+    expect(first.sha256).toBe(expectedDigest);
     expect(first.sha256).not.toBe(manifest.rawBytes.sha256);
     expect(first.redrawCount).toBe(rapidRedrawCount);
     expect(text.match(/REDRAW-/g)).toHaveLength(rapidRedrawCount);
