@@ -44,6 +44,7 @@ enum GlobalSlot {
 
 enum QuerySelector {
   Canvas = 'canvas',
+  DomRows = '.xterm-rows > div',
   TerminalScreen = '.xterm-screen',
   TermWrapper = '.term_wrapper'
 }
@@ -130,7 +131,7 @@ class FakeWebGL2RenderingContext {
   }
 }
 
-function paneDocument(queryTrace: QueryTrace, gl: FakeWebGL2RenderingContext) {
+function paneDocument(queryTrace: QueryTrace, gl: FakeWebGL2RenderingContext, domRows?: number) {
   const termWrapper = {};
   Object.defineProperty(termWrapper, '__reactFiber$query-test', {
     value: {stateNode: {webglAddon: {_renderer: {_gl: gl}}}}
@@ -139,20 +140,23 @@ function paneDocument(queryTrace: QueryTrace, gl: FakeWebGL2RenderingContext) {
     className: 'xterm-text-layer',
     width: 1200,
     height: 640,
-    getBoundingClientRect: read(queryTrace, ReadOperation.CanvasBounds, {width: 600, height: 320}),
+    getBoundingClientRect: read(queryTrace, ReadOperation.CanvasBounds, {width: 600, height: 320, x: 21, y: 7}),
     getContext: forbid(queryTrace, WriteOperation.GetCanvasContext)
   };
   const screen = {
     getBoundingClientRect: () => {
       queryTrace.calls.push({operation: ReadOperation.ScreenBounds});
       return {
+        x: 17,
+        y: 10,
         width: 600,
         height: 320,
-        toJSON: () => ({x: 0, y: 0, width: 600, height: 320, top: 0, right: 600, bottom: 320, left: 0})
+        toJSON: () => ({x: 17, y: 10, width: 600, height: 320, top: 10, right: 617, bottom: 330, left: 17})
       };
     },
     querySelectorAll: (selector: QuerySelector) => {
       queryTrace.calls.push({operation: ReadOperation.ScreenQuerySelectorAll, selector});
+      if (domRows !== undefined) return selector === QuerySelector.DomRows ? Array.from({length: domRows}) : [];
       return selector === QuerySelector.Canvas ? [canvas] : [];
     }
   };
@@ -163,14 +167,15 @@ function paneDocument(queryTrace: QueryTrace, gl: FakeWebGL2RenderingContext) {
     },
     querySelectorAll: (selector: QuerySelector) => {
       queryTrace.calls.push({operation: ReadOperation.DocumentQuerySelectorAll, selector});
-      return selector === QuerySelector.TermWrapper ? [termWrapper] : [];
+      return domRows === undefined && selector === QuerySelector.TermWrapper ? [termWrapper] : [];
     }
   };
 }
 
-function paneFixture() {
+function paneFixture(domRows?: number) {
   const queryTrace = trace();
   const term = {
+    element: paneDocument(queryTrace, new FakeWebGL2RenderingContext(queryTrace), domRows),
     cols: 80,
     rows: 24,
     options: {fontFamily: 'Example Mono', fontSize: 12},
@@ -186,7 +191,7 @@ function paneFixture() {
   const page = {evaluate} as Page;
   const gl = new FakeWebGL2RenderingContext(queryTrace);
   const restore = [
-    replaceGlobal(GlobalSlot.Document, paneDocument(queryTrace, gl)),
+    replaceGlobal(GlobalSlot.Document, paneDocument(queryTrace, gl, domRows === undefined ? undefined : 99)),
     replaceGlobal(GlobalSlot.WebGL2RenderingContext, FakeWebGL2RenderingContext),
     replaceGlobal(GlobalSlot.DevicePixelRatio, 2),
     replaceGlobal(GlobalSlot.InnerWidth, 900),
@@ -266,6 +271,7 @@ test('inspectPane reads mounted renderer state without resizing, resetting or wr
     const result = await inspectPane(fixture.page);
     expect(result).toMatchObject({
       renderer: 'webgl',
+      canvases: [{offset: {x: 4, y: -3}}],
       drawingBuffers: [{width: 1200, height: 640}],
       logical: {width: 900, height: 600},
       dpr: 2,
@@ -280,10 +286,24 @@ test('inspectPane reads mounted renderer state without resizing, resetting or wr
       {operation: ReadOperation.DocumentQuerySelector, selector: QuerySelector.TerminalScreen},
       {operation: ReadOperation.ScreenBounds},
       {operation: ReadOperation.ScreenQuerySelectorAll, selector: QuerySelector.Canvas},
-      {operation: ReadOperation.CanvasBounds}
+      {operation: ReadOperation.CanvasBounds},
+      {operation: ReadOperation.ScreenQuerySelectorAll, selector: QuerySelector.DomRows}
     ]);
     expect(fixture.queryTrace.writes).toEqual([]);
   } finally {
     fixture.restore();
   }
 });
+
+for (const rows of [0, 23, 24, 25]) {
+  test(`inspectPane classifies ${rows} visible DOM rows against a 24-row grid`, async () => {
+    const fixture = paneFixture(rows);
+    try {
+      const pane = await inspectPane(fixture.page);
+      expect(pane.domRows).toBe(rows);
+      expect(pane.renderer).toBe(rows === 24 ? 'dom' : 'unconfirmed');
+    } finally {
+      fixture.restore();
+    }
+  });
+}

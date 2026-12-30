@@ -4,6 +4,7 @@ import type {Configuration} from './launch';
 import type {inspectPane, inspectWindow} from './display';
 import type {compareText} from './surface';
 import {geometry, grid} from './grid';
+import {measureScale} from './scale';
 import {digest} from './raster';
 
 /** Example: verifyDelivery(grid) accepts only the exact synthetic byte sequence. */
@@ -43,6 +44,7 @@ export function buildReport({
     workspaceXterm: xtermVersion,
     window,
     pane,
+    scale: measureScale(pane, pane.grid),
     fixture: {geometry, sha256: digest(grid)},
     cells,
     physical: {width: first.width, height: first.height},

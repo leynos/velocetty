@@ -12,6 +12,7 @@ import {waitForFit} from '../pty-fit';
 import {defaultPtyTimeouts} from '../pty-options';
 import {localPtyFiles} from '../pty-files';
 import {electronWindowEvaluationPort} from './display-query';
+import {exerciseScale, persistScaleCycle} from './turnover';
 import {inspectPane, inspectWindow, observeWayland} from './display';
 import {assertGrid, geometry, grid} from './grid';
 import {compareText} from './surface';
@@ -169,6 +170,9 @@ async function persistReport(save: Ports['save'], report: ReturnType<typeof buil
 }
 
 export async function persistTrial({app, config, ports, trial, fonts}: PersistTrialInput) {
+  if (trial.pane.renderer !== config.renderer) {
+    throw new Error(`Expected ${config.renderer}, observed ${trial.pane.renderer}`);
+  }
   const {save, requestHostCapture, xtermVersion} = ports;
   await persistCapturedEvidence(save, trial, fonts);
   const control = await referenceControl(app, config, ports, trial);
@@ -196,7 +200,18 @@ export async function measure(app: ElectronApplication, home: string, config: Co
       capture: () => readTrial(app, page, protocol, ports.lookup)
     });
     const fonts = await mountMeasureAndRemoveFontSample(page);
-    return await persistTrial({app, config, ports, trial, fonts});
+    const report = await persistTrial({app, config, ports, trial, fonts});
+    if (process.env.HIDPI_SCALE_CYCLE === '1') {
+      const cycle = await exerciseScale({
+        app,
+        page,
+        renderer: config.renderer,
+        save: ports.save,
+        capture: () => captureFrame(app, page)
+      });
+      await persistScaleCycle(cycle, ports.save);
+    }
+    return report;
   } finally {
     protocol.dispose();
   }

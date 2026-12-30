@@ -35,6 +35,7 @@ import {useTranslation} from '../hooks/use-translation';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
 import {clock} from '../utils/clock';
 import {ObjectTypedKeys} from '../utils/object';
+import {resizeWithSelection} from '../utils/resize-selection';
 import {isPaneVisible} from '../utils/pane-visibility';
 import {shouldInterceptFilePaste as platformNeedsFileListPaste} from '../utils/paste';
 import {decorate} from '../utils/plugins';
@@ -340,6 +341,30 @@ export default class Term extends React.PureComponent<
     transport.emit('info renderer', {uid: asSessionId(uid), type, reason, runtimeMetrics});
   }
 
+  /** Load add-ons only on first mount. Restored panes retain their instances. */
+  private openNewTerminal(container: HTMLElement) {
+    const {props} = this;
+    const shallActivateWebLink = (event: MouseEvent): boolean =>
+      props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;
+
+    this.term.attachCustomKeyEventHandler(this.keyboardHandler);
+    this.term.loadAddon(this.fitAddon);
+    this.term.loadAddon(this.searchAddon);
+    this.term.loadAddon(
+      new WebLinksAddon((event, uri) => {
+        if (shallActivateWebLink(event)) void shell.openExternal(uri);
+      })
+    );
+    this.term.open(container);
+
+    this.term.loadAddon(new Unicode11Addon());
+    this.term.unicode.activeVersion = '11';
+
+    if (props.imageSupport) {
+      this.term.loadAddon(new ImageAddon());
+    }
+  }
+
   private initializeTerminal() {
     const {props} = this;
 
@@ -355,32 +380,14 @@ export default class Term extends React.PureComponent<
       this.fitAddon = props.fitAddon!;
       this.searchAddon = props.searchAddon!;
     } else {
-      const shallActivateWebLink = (event: MouseEvent): boolean =>
-        props.webLinksActivationKey ? event[`${props.webLinksActivationKey}Key`] : true;
-
-      this.term.attachCustomKeyEventHandler(this.keyboardHandler);
-      this.term.loadAddon(this.fitAddon);
-      this.term.loadAddon(this.searchAddon);
-      this.term.loadAddon(
-        new WebLinksAddon((event, uri) => {
-          if (shallActivateWebLink(event)) void shell.openExternal(uri);
-        })
-      );
-      this.term.open(this.termRef);
-
-      this.term.loadAddon(new Unicode11Addon());
-      this.term.unicode.activeVersion = '11';
-
-      if (props.imageSupport) {
-        this.term.loadAddon(new ImageAddon());
-      }
+      this.openNewTerminal(this.termRef);
     }
 
     if (this.term.element) {
       this.term.element.style.padding = props.padding;
     }
 
-    this.fitAddon.fit();
+    resizeWithSelection(this.term, () => this.fitAddon.fit());
     this.syncRendererForVisibility();
 
     if (this.props.isTermActive) {
@@ -684,7 +691,7 @@ export default class Term extends React.PureComponent<
 
   resize(size: TerminalSize) {
     const {cols, rows} = size;
-    this.term.resize(cols, rows);
+    resizeWithSelection(this.term, () => this.term.resize(cols, rows));
   }
 
   selectAll() {
@@ -695,7 +702,7 @@ export default class Term extends React.PureComponent<
     if (!this.termWrapperRef) {
       return;
     }
-    this.fitAddon.fit();
+    resizeWithSelection(this.term, () => this.fitAddon.fit());
   }
 
   keyboardHandler = (e: KeyboardEvent & {catched?: boolean}) => {
