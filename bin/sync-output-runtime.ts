@@ -1,5 +1,5 @@
 /** @file Emit the portable byte counter for the standalone Electron app project.
- * Run `bun bin/sync-output-runtime.ts` after changing either shared source.
+ * Run `bun bin/sync-output-runtime.ts` after changing a shared source.
  */
 import {readFile, writeFile} from 'node:fs/promises';
 
