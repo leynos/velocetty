@@ -29,7 +29,9 @@ The rail shows terminal tabs and the singleton Settings tab in the host's tab
 order. Click a title to select it, use the middle mouse button or labelled
 close button to close it, and use Up or Down while a row has focus to navigate.
 The New Tab button opens the existing profile menu. The active row is scrolled
-into view when focus changes.
+into view when the active tab changes. The rail applies the same `decorateTabs`
+and `decorateTab` hooks as the horizontal strip, with separate component caches
+for the two layouts.
 
 ## Boundaries and retirement
 

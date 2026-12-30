@@ -12,6 +12,7 @@ import {registerPluginsModuleMocks} from '../testUtils/plugins-mock';
 import {waitFor} from '../testUtils/wait-for';
 
 let cleanupHappyDom: (() => void) | null = null;
+let badgeText = '!';
 let decorationListener: (() => void) | null = null;
 let Rail: typeof import('../../lib/bundled-plugins/velocetty-vertical-tabs/rail').VerticalTabsRail;
 const onChange = mock((_uid: string) => {});
@@ -43,6 +44,7 @@ const propsFor = (tabs: ITab[]): TabsProps => ({
 
 beforeEach(async () => {
   cleanupHappyDom = await setupHappyDom();
+  badgeText = '!';
   onChange.mockClear();
   onClose.mockClear();
   openNewTab.mockClear();
@@ -51,7 +53,7 @@ beforeEach(async () => {
   registerPluginsModuleMocks({
     getTabProps: (source, _parent, props) => ({
       ...props,
-      tabDecoration: {badges: [{text: '!', tooltip: 'Alert'}]},
+      tabDecoration: {badges: [{text: badgeText, tooltip: 'Alert'}]},
       tabIndex: source.tabIndex
     }),
     subscribeTabDecorationUpdates: (listener) => {
@@ -150,11 +152,13 @@ test('refreshes decorations and releases its listener on disable', async () => {
   const view = await mount([tab('a', 'A', true)]);
   try {
     expect(decorationListener).toEqual(expect.any(Function));
+    expect(view.container.querySelector('[title="Alert"]')?.textContent).toBe('!');
+    badgeText = 'updated';
     await act(async () => {
       decorationListener?.();
       await waitFor(0);
     });
-    expect(view.container.querySelectorAll('[title="Alert"]')).toHaveLength(1);
+    expect(view.container.querySelector('[title="Alert"]')?.textContent).toBe('updated');
   } finally {
     await view.unmount();
   }
@@ -187,6 +191,24 @@ test('a pending scroll is never used as cleanup on tab switch or rail removal', 
     await view.render([tab('a', 'First'), tab('b', 'Second', true)]);
     expect(scroll).toHaveBeenCalledTimes(2);
     expect(scroll).toHaveBeenLastCalledWith({block: 'nearest'});
+  } finally {
+    await view.unmount();
+  }
+});
+
+test('successive Down presses move keyboard focus with the selection', async () => {
+  const view = await mount([tab('a', 'A', true), tab('b', 'B', false), tab('c', 'C', false)]);
+  try {
+    const buttons = view.container.querySelectorAll<HTMLButtonElement>('li > button:first-child');
+    buttons[0].focus();
+    for (const index of [1, 2]) {
+      await dispatch(
+        buttons[index - 1],
+        new globalThis.window.KeyboardEvent('keydown', {bubbles: true, key: 'ArrowDown'})
+      );
+      expect(document.activeElement === buttons[index]).toBe(true);
+    }
+    expect(onChange.mock.calls).toEqual([['b'], ['c']]);
   } finally {
     await view.unmount();
   }

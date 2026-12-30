@@ -3,7 +3,7 @@ import type {KeyboardEvent, MouseEvent, RefObject} from 'react';
 import {useEffect, useRef, useState} from 'react';
 
 import type {ITab, TabProps, TabsProps} from '../../../typings/hyper';
-import {getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
+import {decorate, getTabProps, subscribeTabDecorationUpdates} from '../../utils/plugins';
 import NewTabButton from '../../components/new-tab';
 import * as styles from './rail.module.css';
 
@@ -23,7 +23,12 @@ const handleArrowKey = (
   if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
   event.preventDefault();
   const nextIndex = index + (event.key === 'ArrowUp' ? -1 : 1);
-  if (nextIndex >= 0 && nextIndex < tabs.length) onChange(tabs[nextIndex].uid);
+  if (nextIndex < 0 || nextIndex >= tabs.length) return;
+  const next = tabs[nextIndex];
+  const row = event.currentTarget.closest('li');
+  const target = nextIndex < index ? row?.previousElementSibling : row?.nextElementSibling;
+  onChange(next.uid);
+  target?.querySelector<HTMLButtonElement>('[data-rail-select]')?.focus();
 };
 
 const handleMiddleClick = (event: MouseEvent, onClose: () => void) => {
@@ -60,26 +65,37 @@ const RailRow = ({tab, index, parentProps, activeRow}: RailRowProps) => {
     onClose: () => onClose(tab.uid)
   });
 
+  return <DecoratedRow {...decorated} index={index} activeRow={activeRow} parentProps={parentProps} />;
+};
+
+type RowControlProps = TabProps & Omit<RailRowProps, 'tab'>;
+
+const RowControl = ({activeRow, parentProps, index, ...decorated}: RowControlProps) => {
   return (
     <li className={`${styles.row} ${decorated.isActive ? styles.active : ''}`}>
+      {decorated.customChildrenBefore}
       <button
         type="button"
-        ref={tab.isActive ? activeRow : undefined}
+        data-rail-select=""
+        ref={decorated.isActive ? activeRow : undefined}
         className={styles.select}
         aria-current={decorated.isActive ? 'page' : undefined}
         title={decorated.text}
         onClick={decorated.onSelect}
         onAuxClick={(event) => handleMiddleClick(event, decorated.onClose)}
-        onKeyDown={(event) => handleArrowKey(event, tabs, index, onChange)}
+        onKeyDown={(event) => handleArrowKey(event, parentProps.tabs, index, parentProps.onChange)}
       >
         <RailLabel props={decorated} />
       </button>
       <button type="button" className={styles.close} aria-label={`Close ${decorated.text}`} onClick={decorated.onClose}>
         ×
       </button>
+      {decorated.customChildren}
     </li>
   );
 };
+
+const DecoratedRow = decorate(RowControl, 'Tab', {cacheKey: 'VerticalTab'});
 
 /**
  * Shows one scrollable tab rail without remounting any terminal surface.
@@ -106,11 +122,13 @@ export function VerticalTabsRail(props: TabsProps) {
       style={{backgroundColor: props.backgroundColor, borderColor: props.borderColor}}
       onDoubleClick={(event) => event.stopPropagation()}
     >
+      {props.customChildrenBefore}
       <ul className={styles.rows}>
         {props.tabs.map((tab, index) => (
           <RailRow key={tab.uid} tab={tab} index={index} parentProps={props} activeRow={activeRow} />
         ))}
       </ul>
+      {props.customChildren}
       <div className={styles.newTab}>
         <NewTabButton {...props} tabsVisible />
       </div>

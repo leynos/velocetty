@@ -11,10 +11,11 @@ import {VerticalTabsRail} from '../bundled-plugins/velocetty-vertical-tabs/rail'
 import * as styles from './header.module.css';
 
 const Tabs = decorate(Tabs_, 'Tabs');
+const VerticalTabs = decorate(VerticalTabsRail, 'Tabs', {cacheKey: 'VerticalTabs'});
 
 /** Chooses the one strip mounted for this window. */
 const renderTabStrip = (isVertical: boolean, props: TabsProps) =>
-  isVertical ? <VerticalTabsRail {...props} /> : <Tabs {...props} />;
+  isVertical ? <VerticalTabs {...props} /> : <Tabs {...props} />;
 
 const Header = forwardRef(function Header(props: HeaderProps, ref: React.ForwardedRef<HTMLElement>) {
   const [headerMouseDownWindowX, setHeaderMouseDownWindowX] = useState<number>(0);
