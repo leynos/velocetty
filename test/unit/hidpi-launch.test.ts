@@ -1,9 +1,12 @@
 /** @file Exercise the real profile lifecycle with a disposable Electron stand-in. */
-import {access} from 'node:fs/promises';
+import {access, readFile} from 'node:fs/promises';
+import path from 'node:path';
 import {expect, test} from 'bun:test';
 import type {ElectronApplication} from 'playwright';
 import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 import {configuration, launch} from '../replay/hidpi/launch';
+
+type ElectronLaunchOptions = NonNullable<Parameters<Parameters<typeof launch>[1]['launch']>[0]>;
 
 test('measurement failure closes Electron before removing its isolated profile', async () => {
   const profile = await createIsolatedE2EEnvironment();
@@ -15,7 +18,17 @@ test('measurement failure closes Electron before removing its isolated profile',
       events.push('closed');
     }
   } as ElectronApplication;
-  const ports = {createProfile: async () => profile, launch: async () => app};
+  const ports = {
+    createProfile: async () => profile,
+    launch: async (options: ElectronLaunchOptions) => {
+      expect(options.executablePath).toBe(path.resolve('node_modules/electron/dist/electron'));
+      expect(options.args).toEqual(['--ozone-platform=x11', 'dist/app/e2e-entry.mjs']);
+      expect(options.env).toMatchObject({...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1'});
+      const seeded = JSON.parse(await readFile(path.join(profile.velocettyConfigDir, 'config.json5'), 'utf8'));
+      expect(seeded.config).toMatchObject({fontFamily: 'DejaVu Sans Mono', fontSize: 14, webGLRenderer: false});
+      return app;
+    }
+  };
   const config = configuration(['out', 'x11', 'canvas'], {});
   await expect(
     launch(config, ports, async (_app, home) => {
@@ -25,5 +38,46 @@ test('measurement failure closes Electron before removing its isolated profile',
     })
   ).rejects.toThrow('capture failed');
   expect(events).toEqual(['measuring', 'closed']);
+  await expect(access(profile.tempHome)).rejects.toMatchObject({code: 'ENOENT'});
+});
+
+test('WebGL launch seeds its renderer and forwards scale, font, and software options', async () => {
+  const profile = await createIsolatedE2EEnvironment();
+  const events: string[] = [];
+  // SAFETY: This stand-in exercises only launch's application close method.
+  const app = {
+    close: async () => {
+      events.push('closed');
+    }
+  } as ElectronApplication;
+  const config = configuration(['out', 'wayland', 'webgl'], {
+    HIDPI_EXECUTABLE: '/opt/velocetty',
+    HIDPI_FORCE_SCALE: '2',
+    HIDPI_SWIFTSHADER: '1',
+    HIDPI_FONT: 'Adwaita Mono'
+  });
+  const ports = {
+    createProfile: async () => profile,
+    launch: async (options: ElectronLaunchOptions) => {
+      expect(options.executablePath).toBe('/opt/velocetty');
+      expect(options.args).toEqual([
+        '--ozone-platform=wayland',
+        '--force-device-scale-factor=2',
+        '--use-angle=swiftshader'
+      ]);
+      expect(options.env).toMatchObject({...profile.env, LANG: 'C.UTF-8', RUN_E2E: '1'});
+      const seeded = JSON.parse(await readFile(path.join(profile.velocettyConfigDir, 'config.json5'), 'utf8'));
+      expect(seeded.config).toMatchObject({fontFamily: 'Adwaita Mono', imageSupport: true, webGLRenderer: true});
+      return app;
+    }
+  };
+
+  await launch(config, ports, async (started, home, received) => {
+    expect(started).toBe(app);
+    expect(home).toBe(profile.tempHome);
+    expect(received).toBe(config);
+    events.push('measured');
+  });
+  expect(events).toEqual(['measured', 'closed']);
   await expect(access(profile.tempHome)).rejects.toMatchObject({code: 'ENOENT'});
 });
