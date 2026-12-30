@@ -38,8 +38,8 @@ async function waitUntil(predicate, message) {
 }
 
 try {
-  // Redirect stdin so PowerShell accepts a line without an interactive cursor query.
-  pty.write('stty -echo; pwsh -NoProfile -NoLogo -NonInteractive -Command - < <(cat)\r');
+  // Read a script directly from the PTY so no helper shares the foreground group.
+  pty.write('stty -echo; pwsh -NoProfile -NoLogo -NonInteractive -File -\r');
   await waitUntil(() => pty.process.endsWith('pwsh'), 'PowerShell did not own the foreground PTY');
 
   pty.write('function Read-Drop { ConvertTo-Json -Compress -InputObject $args }; Read-Drop ');
@@ -49,4 +49,27 @@ try {
   await waitUntil(() => output.includes(JSON.stringify([filename])), 'PowerShell did not receive one literal argument');
 } finally {
   pty.kill();
+}
+
+// Keep Bash alive after PowerShell exits so it remains the group leader.
+const reader = spawn(
+  '/bin/bash',
+  [
+    '--noprofile',
+    '--norc',
+    '-c',
+    "pwsh -NoProfile -NoLogo -NonInteractive -Command 'Write-Output READY; [Console]::ReadLine()'; :"
+  ],
+  {cols: 160, rows: 25, env: {...process.env, TERM: 'dumb'}}
+);
+let banner = '';
+reader.onData((data) => {
+  banner = (banner + data).slice(-256);
+});
+try {
+  await waitUntil(() => banner.includes('READY'), 'Shared-group PowerShell did not start');
+  assert.throws(() => linuxForeground(reader.pid), /Ambiguous foreground reader/u);
+} finally {
+  reader.write('\r');
+  reader.kill();
 }

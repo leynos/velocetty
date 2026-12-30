@@ -5,6 +5,10 @@ drop now requires a recognized foreground shell. Missing or unsupported
 foreground programs prevent insertion. Control characters prevent insertion on
 every platform.
 
+Drop at the start of a fresh argument. After quoting, tab completion or cursor
+edits, cancel the line at the shell prompt with Ctrl+C before retrying. Do not
+drop inside existing quotes or at a continuation prompt.
+
 On Windows, ConPTY cannot reliably identify the foreground shell. Changing the
 configured shell does not change the quoting rules. Ordinary paths with spaces
 or apostrophes use double quotes. Paths with consecutive backslashes (including

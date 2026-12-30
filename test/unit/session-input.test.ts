@@ -85,3 +85,31 @@ test('ConPTY rejects UNC and trailing separators but allows ordinary Windows pat
   expect(writes).toEqual([String.raw`"C:\Temp\dir"`]);
   expect(samples).toEqual([[uid, 3]]);
 });
+
+for (const prefix of ["cat '", 'cat "two ', 'cat part', String.raw`cat \ `, 'cat \x1B[D ', 'cat \t ', 'cat \b ']) {
+  test(`decline a drop after ambiguous input ${JSON.stringify(prefix)} until cancellation`, () => {
+    const {send, writes, samples, reports} = fixture({process: 'bash'});
+    send(prefix, false);
+    send('two words');
+    expect(writes).toEqual([prefix]);
+    expect(samples).toHaveLength(1);
+    expect(reports).toEqual([['uncertain-boundary', 'unknown']]);
+    send('\x03', false);
+    send('cat ', false);
+    send('two words');
+    expect(writes.at(-1)).toBe("'two words'");
+  });
+}
+
+test('a drop consumes one boundary, and an ordinary space or a fresh line starts another', () => {
+  const {send, writes} = fixture({process: 'bash'});
+  send('cat', false);
+  send(' ', false);
+  send('one');
+  send('two');
+  send(' ', false);
+  send('three');
+  send('\r', false);
+  send('four');
+  expect(writes).toEqual(['cat', ' ', "'one'", ' ', "'three'", '\r', "'four'"]);
+});

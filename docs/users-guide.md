@@ -280,7 +280,17 @@ quoting, and line endings elsewhere in the file are preserved.
 Drop a file at a shell prompt to insert its path as one quoted argument.
 Velocetty does not press Enter. Check the command before submitting it.
 
-On Unix, Velocetty quotes the path for the foreground shell.
+Drop only at the start of a new argument, for example after typing `cat`
+followed by a space. A second drop needs its own separating space. Velocetty
+declines drops in a partial word. Quotes, cursor movement, history recall and
+other complex edits make the position uncertain. At a shell prompt, cancel the
+edit with Ctrl+C before trying again. Velocetty tracks simple input boundaries
+without saving what you type. It cannot inspect the shell’s private line
+editor, so check the prompt before dropping.
+
+On Unix, Velocetty quotes the path for the foreground shell. On Linux it
+declines the drop if the group leader has a child in the same process group or
+the foreground changes during inspection.
 
 - In sh, bash, zsh, dash, ksh and ash, the path uses single quotes.
   Embedded apostrophes use the shell's escaped apostrophe syntax.
