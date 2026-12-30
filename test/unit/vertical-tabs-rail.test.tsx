@@ -193,7 +193,7 @@ async function expectRepeatedPosition(container: HTMLElement) {
   const previous = status?.textContent;
   await dispatch(first, moveKey('ArrowDown'));
   expect(onMoveTab).toHaveBeenCalledWith('a', 'c', 'after');
-  expect(status?.textContent).toContain('position 2 of 3');
+  expect(status?.textContent).toBe('Moved tab from position 1 to position 2 of 3');
   expect(status?.textContent).not.toBe(previous);
 }
 
@@ -207,7 +207,7 @@ test('keyboard reorder uses stable UIDs, keeps focus, and leaves Settings fixed'
     await dispatch(source, moveKey('ArrowUp'));
     expect(onMoveTab).toHaveBeenCalledWith('c', 'b', 'before');
     expect(onChange).not.toHaveBeenCalled();
-    expect(view.container.querySelector('output')?.textContent).toContain('position 2 of 3');
+    expect(view.container.querySelector('output')?.textContent).toBe('Moved tab from position 3 to position 2 of 3');
 
     await view.render([tab('a', 'Same', true), tab('c', 'Same'), tab('b', 'Same'), settings]);
     expect(document.activeElement?.getAttribute('data-rail-select-uid')).toBe('c');
