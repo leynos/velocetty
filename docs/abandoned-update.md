@@ -78,9 +78,9 @@ policy and does not measure physical presentation latency.
 ### Identifying the tested package
 
 The runtime mode probe identifies the 6.0 generation. To establish the patch
-version separately, I compared the source map in the tested Linux archive with
-the [6.0.0 npm tarball][tarball]. Its SHA-512 matched the integrity entry in
-the [migration lockfile][lock]. All 120 mapped sources under
+version separately, the test compared the Linux archive’s source map with the
+[6.0.0 npm tarball][tarball]. Its SHA-512 matched the integrity entry in the
+[migration lockfile][lock]. All 120 mapped sources under
 `node_modules/@xterm/xterm/` matched the corresponding files under `package/`
 byte for byte. This comparison applies to these artefacts only.
 
