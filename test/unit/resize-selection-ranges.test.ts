@@ -277,3 +277,11 @@ for (const trailing of ['\u00A0', ' ']) {
     expect(f.calls).toEqual([[0, 1, 8]]);
   });
 }
+
+test('a mouse selection through a hard newline cannot be replayed as a cell count', () => {
+  const f = fixture('bc\n');
+  f.range.end.x = 0;
+  f.fit();
+  expect(f.calls).toEqual([]);
+  expect(f.term.selection).toBe('');
+});

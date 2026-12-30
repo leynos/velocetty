@@ -9,7 +9,7 @@ import {defaultPtyTimeouts} from '../pty-options';
 import {decodeInApp} from './codec';
 import {inspectPane} from './display';
 import {assertGrid, geometry, grid} from './grid';
-import {changedPixels, digest, type Pixels} from './raster';
+import {changedPixels, digest} from './raster';
 import {measureScale, proveTurnover} from './scale';
 
 type Trial = {
@@ -108,15 +108,57 @@ async function crop({app, capture}: Trial, pane: Awaited<ReturnType<typeof inspe
   return {bytes, pixels};
 }
 
-async function staleGlyphs(app: ElectronApplication, source: Buffer, {width, height}: Pixels) {
-  const stale = await app.evaluate(
-    ({nativeImage}, {data, width, height}) => {
-      const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'));
-      return image.resize({width, height, quality: 'best'}).toPNG().toString('base64');
+// Keep a real low-resolution backing store at the new CSS extent and
+// capture the compositor's output via the same path as the live terminal.
+async function staleGlyphs(trial: Trial, source: Buffer, reference: Awaited<ReturnType<typeof sample>>) {
+  const {terminal, dpr} = reference.pane;
+  const {width, height} = reference.pixels;
+  const canvas = await trial.page.evaluateHandle(
+    async ({png, x, y, width, height}) => {
+      const bytes = Uint8Array.from(atob(png), (char) => char.codePointAt(0) ?? 0);
+      const bitmap = await createImageBitmap(new Blob([bytes], {type: 'image/png'}));
+      const surface = document.createElement('canvas');
+      try {
+        surface.width = bitmap.width;
+        surface.height = bitmap.height;
+        const context = surface.getContext('2d');
+        if (!context) throw new Error('Missing stale control canvas');
+        context.drawImage(bitmap, 0, 0);
+      } finally {
+        bitmap.close();
+      }
+      Object.assign(surface.style, {
+        position: 'fixed',
+        left: x + 'px',
+        top: y + 'px',
+        width: width + 'px',
+        height: height + 'px',
+        zIndex: '2147483647',
+        pointerEvents: 'none'
+      });
+      document.body.append(surface);
+      return surface;
     },
-    {data: source.toString('base64'), width, height}
+    {
+      png: source.toString('base64'),
+      x: Math.round(terminal.x * dpr) / dpr,
+      y: Math.round(terminal.y * dpr) / dpr,
+      width: width / dpr,
+      height: height / dpr
+    }
   );
-  return Buffer.from(stale, 'base64');
+  try {
+    const size = await canvas.evaluate(async (element) => {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+      return {width: element.width, height: element.height};
+    });
+    assert.ok(size.width < width && size.height < height, 'The negative control must have a smaller backing store');
+    const result = await crop(trial, reference.pane);
+    return result.bytes;
+  } finally {
+    await canvas.evaluate((element) => element.remove());
+    await canvas.dispose();
+  }
 }
 
 async function sample(trial: Trial, step: number) {
@@ -170,7 +212,7 @@ export async function exerciseScale(trial: Trial) {
   const [smaller, reference, smallerRepeat, repeat] = results;
   assert.ok(changedPixels(initial.pixels, reference.pixels) <= initial.tolerance, 'Changed original glyph crop');
   assert.ok(changedPixels(smaller.pixels, smallerRepeat.pixels) <= smaller.tolerance, 'Changed smaller glyph crop');
-  const stale = await staleGlyphs(trial.app, smaller.bytes, reference.pixels);
+  const stale = await staleGlyphs(trial, smaller.bytes, reference);
   await trial.save('scale-stale.png', stale);
   const control = proveTurnover(
     reference.pixels,

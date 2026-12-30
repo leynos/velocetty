@@ -50,6 +50,14 @@ different width, and a range where a narrower rectangular selection could yield
 the same text. The public selection API does not expose the selection mode.
 Matching text alone cannot resolve those cases.
 
+A mouse drag ending at column zero of the next hard line includes a newline.
+The packaged Linux regression drags across `ABC` into column zero of the row
+containing `DEF`. It observes `ABC\n` and the endpoint `(0, 1)`. The public
+`select(0, 0, term.cols)` call instead ends at `(term.cols, 0)` and returns
+`ABC`. The guard leaves this case cleared if the resize loses it. Restoring
+both the endpoint and the newline needs an upstream range setter or equivalent
+public API.
+
 The guard never replaces a surviving or new selection. If xterm clears an
 unverifiable selection, it stays cleared. These cases remain gaps in #456. The
 automated range tests exercise the public API through doubles. The packaged
@@ -117,9 +125,16 @@ The top 40 columns and eight rows cover strokes, box drawing, Braille,
 combining characters, wide glyphs, emoji and ANSI colours. The driver counts
 changed pixels between consecutive captures at each scale to calibrate
 repeatability. It compares both revisited scales and checks a deliberately
-stale crop by resampling glyphs from the smaller scale into the larger extent.
-This models stale raster output without modifying renderer internals. The
-baseline's separate `HIDPI_REFERENCE_1X` control doubles a 1× bitmap.
+stale backing buffer. The driver paints the smaller raster into a temporary
+canvas with its original pixel dimensions, positions it over the live glyph
+crop at the larger CSS extent and recaptures the composited window. The test
+checks the canvas is undersized in both axes. It leaves xterm's atlas alone.
+The baseline's separate `HIDPI_REFERENCE_1X` control doubles a 1× bitmap.
+
+The packaged 5.3 Xvfb control at 2× changed 32,512 pixels with Canvas and
+29,526 with SwiftShader WebGL. The repeated live crops were identical and both
+retained the selection. The older table below used offline resampling for its
+stale pixels.
 
 ## Observations on Ibara
 
