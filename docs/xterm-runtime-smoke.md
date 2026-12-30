@@ -230,3 +230,50 @@ The revised replay driver crops the DOM screen to 165 by 66 pixels. Each
 checkpoint in three fresh launches matched the corresponding 167 by 68 image
 from the earlier driver at offset (1, 1). The comparison covers the interior
 and excludes the one-pixel border.
+
+### Fira Code shaping in the 5.5 package
+
+The ligature setting did **not** visibly join the tested operators on either
+renderer. Registration alone missed this limitation. To repeat the comparison,
+make Fira Code Regular 6.2 available to Fontconfig, then run these commands on
+Linux. A process-local `FONTCONFIG_FILE` can expose the font without changing
+desktop settings.
+
+```bash
+make build-fast
+fc-match 'Fira Code'
+env -u WAYLAND_DISPLAY xvfb-run -a -s '-screen 0 1920x1200x24' bun test/runtime-smoke/ligatures.ts
+```
+
+On 30 December 2026 the unpacked Electron 45.2.1 application at
+`fc07af5fac82905c52c98b1247a2eea97de4e5c3` ran under WSL2, Xvfb and
+SwiftShader. The SHA-256 of `resources/app.asar` was
+`f400840f4b670b46ec9a0d1d05157ad89202dd49c23e50643ec757fa67e14748`. Each launch
+used a fresh profile, Fira Code at 18 px and a hidden cursor. The probe checked
+the buffer for `=> != === -> >= ==` and `abcdef gggg`, verified live WebGL
+context counts and compared repeated screen captures. The plain row stayed
+identical across each pair.
+
+| Observed renderer | Changed pixels on toggling `disableLigatures` | Ligature add-on when enabled |
+| ----------------- | --------------------------------------------: | ---------------------------- |
+| DOM               | 24                                            | Loaded                       |
+| WebGL             | 0                                             | Disposed on attachment       |
+
+In each launch, switching the OpenType contextual alternates feature (`calt`)
+off and on in a separate Chromium text element changed 862 pixels. Chromium
+reported `FiraCode-Regular` for this control and the DOM terminal sample.
+Forcing `calt` off on the DOM operator spans changed **zero** pixels in either
+configuration. Forcing it on changed 893 pixels with ligatures enabled and 896
+with them disabled. The small toggle difference therefore does not demonstrate
+shaping. Chromium cannot identify the canvas glyph font through the same
+inspection. The WebGL comparison establishes only that the setting made no
+visible difference to this sample on a software renderer.
+
+For [issue 320](https://github.com/leynos/velocetty/issues/320), we propose
+enabling contextual alternates for joined DOM runs when requested, then
+repeating the pixel controls with selection and cursor checks. Before claiming
+parity on WebGL, verify a renderer-supported shaping path or agree on a
+documented DOM fallback for users requesting ligatures. Neither change to
+renderer policy is part of this measurement. It does not settle
+[issue 507](https://github.com/leynos/velocetty/issues/507), which concerns the
+Windows xterm.js 6 preview and Monaspace Xenon NF stylistic sets.
