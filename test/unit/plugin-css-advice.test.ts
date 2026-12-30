@@ -6,8 +6,9 @@
  */
 import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
 import type {configOptions} from '@shared/types/config';
+import {fail} from 'node:assert/strict';
 import path from 'node:path';
-import {expect, test} from 'bun:test';
+import {expect, mock, test} from 'bun:test';
 import {createPluginLoader} from '../../app/plugins-load';
 import {createPluginCssAdvice, type PluginCssPorts, type CssPlugin} from '../../app/plugin-css-advice';
 import {createPluginCssLifecycle} from '../../app/plugin-css-lifecycle';
@@ -28,12 +29,8 @@ function load(fixtures: Record<string, CssPlugin>) {
   const loader = createPluginLoader<CssPlugin>({
     availableExtensions: new Set(['decorateConfig']),
     log: () => {},
-    warn: (message) => {
-      throw new Error(message);
-    },
-    notify: (title) => {
-      throw new Error(title);
-    },
+    warn: fail,
+    notify: (title) => fail(title),
     requireModule: <T>(request: string) => {
       const name = path.basename(request);
       // SAFETY: The production loader requests either the manifest or the module at its directory.
@@ -68,8 +65,9 @@ function fixture(modules: CssPlugin[]) {
   };
 }
 
-function start(modules: CssPlugin[]) {
+function start(modules: CssPlugin[], css?: string) {
   const context = fixture(modules);
+  if (css !== undefined) context.base.css = css;
   context.advice.start(context.ports);
   return context;
 }
@@ -78,20 +76,12 @@ test('the injected IPC reader distinguishes pending inspection from a clean snap
   const {advice, ports} = fixture([]);
   expect(advice.read()).toEqual({kind: 'pending'});
   const reader = requirePluginCssSnapshot(advice.read);
-  const handlers: Array<typeof reader> = [];
-  registerPluginCssReader(
-    {
-      handle(channel, reader) {
-        expect(channel).toBe('getDeprecatedConfig');
-        handlers.push(reader);
-      }
-    },
-    reader
-  );
-  expect(handlers).toHaveLength(1);
-  expect(handlers[0]).toThrow('Plug-in CSS inspection is pending');
+  const handle = mock();
+  registerPluginCssReader({handle}, reader);
+  expect(handle.mock.calls).toEqual([['getDeprecatedConfig', reader]]);
+  expect(reader).toThrow('Plug-in CSS inspection is pending');
   advice.start(ports);
-  expect(handlers[0]()).toEqual({});
+  expect(reader()).toEqual({});
   expect(() => advice.start(ports)).toThrow('Plug-in CSS inspection already started');
 });
 
@@ -216,11 +206,13 @@ test('changed findings warn again and unloading a plug-in rearms its warning', (
   ]);
 });
 
-test('a throwing decorator retains its CSS mutation and does not block the next plug-in', () => {
+test.each(['throw', 'undefined', 'string'])('retains mutated CSS and continues after %s', (failure) => {
   const broken: CssPlugin = {
+    // @ts-expect-error Loaded JavaScript may return a non-object despite the typed contract.
     decorateConfig(config) {
       config.css += '.tab_tab{}';
-      throw new Error('private');
+      if (failure === 'throw') throw new Error('private');
+      return failure === 'string' ? 'invalid' : undefined;
     }
   };
   const legacy: CssPlugin = {decorateConfig: (config) => ({...config, css: '.x-screen{}'})};
@@ -266,9 +258,7 @@ test('adding only a CSS comment leaves the first decorator as the sole contribut
     metadata: {decorateConfig: (config) => ({...config, css: '/* theme metadata */' + config.css})},
     notes: {decorateConfig: (config) => ({...config, css: config.css.replace('{}', '{/* note */}')})}
   });
-  const {base, notices, advice, ports} = fixture(modules);
-  base.css = '';
-  advice.start(ports);
+  const {notices} = start(modules, '');
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first']);
 });
 
@@ -277,9 +267,7 @@ test('a layer declaration does not claim the following decorator’s selector', 
     first: {decorateConfig: append},
     layer: {decorateConfig: (config) => ({...config, css: '@layer theme;' + config.css})}
   });
-  const {base, notices, advice, ports} = fixture(modules);
-  base.css = '';
-  advice.start(ports);
+  const {notices} = start(modules, '');
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first']);
 });
 
@@ -291,9 +279,7 @@ test('formatting inherited CSS preserves ownership but changing literal whitespa
     compact: {decorateConfig: (config) => ({...config, css: '.tab_tab{color:red;content:"a b";}'})},
     literal: {decorateConfig: (config) => ({...config, css: config.css.replace('a b', 'a  b')})}
   });
-  const {base, notices, advice, ports} = fixture(modules);
-  base.css = '';
-  advice.start(ports);
+  const {notices} = start(modules, '');
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: literal']);
 });
 
@@ -302,9 +288,7 @@ test('a descendant pseudo-class is distinct from a pseudo-class on the retired s
     first: {decorateConfig: (config) => ({...config, css: '.tab_tab:hover { color: red; }'})},
     descendant: {decorateConfig: (config) => ({...config, css: config.css.replace(':hover', ' :hover')})}
   });
-  const {base, notices, advice, ports} = fixture(modules);
-  base.css = '';
-  advice.start(ports);
+  const {notices} = start(modules, '');
   expect(notices.map(([title]) => title)).toEqual(['Plugin warning: first', 'Plugin warning: descendant']);
 });
 
