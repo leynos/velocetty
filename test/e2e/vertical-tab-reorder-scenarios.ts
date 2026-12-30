@@ -95,6 +95,8 @@ export const exerciseReorder = async (app: ElectronApplication, page: Page, conf
   const {rail, a, b, c} = roots;
   await verifyDragRegions(page);
   const checkSplit = await observeSplit(app, page);
+  // Reflow can move the seeded marker out of scrollback without losing it.
+  await page.setViewportSize({width: 700, height: 550});
   expect(await rail.locator('button[title="Duplicate"]').count()).toBe(3);
   await drag(page, c, a, 'top');
   expect(await terminalOrder(page)).toEqual([c, a, b]);

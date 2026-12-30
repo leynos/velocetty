@@ -69,10 +69,9 @@ const observeFocusedPane = async (page: Page) => {
     // Seed scrollback through xterm, independently of the platform's shell.
     await new Promise<void>((done) => term.write('\r\n' + marker + '\r\n'.repeat(term.rows + 3), done));
     const history = term.buffer.active;
-    const findMarker = () =>
-      Array.from({length: history.baseY}, (_, i) => history.getLine(i)?.translateToString(true)).indexOf(marker);
-    const line = findMarker();
-    if (line < 0) throw new Error('No scrollback marker before the drag');
+    const findMarker = (lineCount: number) =>
+      Array.from({length: lineCount}, (_, i) => history.getLine(i)?.translateToString(true)).indexOf(marker);
+    if (findMarker(history.baseY) < 0) throw new Error('No scrollback marker before the drag');
     return () => ({
       focus: document.activeElement === focused,
       pane: pane.railTerminal === term,
@@ -80,7 +79,9 @@ const observeFocusedPane = async (page: Page) => {
       count: terminals.length,
       nodes: terminals.every((node) => node.isConnected),
       history: term.buffer.active === history,
-      marker: findMarker() === line
+      // A resize can move intact scrollback into the viewport and change its
+      // absolute line index; absence from the entire buffer is the loss case.
+      marker: findMarker(history.length) >= 0
     });
   });
 };
