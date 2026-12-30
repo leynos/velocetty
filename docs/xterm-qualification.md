@@ -154,3 +154,10 @@ and the dashboard had no complete progress raster. All four shells recovered.
 This short run validates failure capture only. The longer trials above used the
 earlier counter sampling and cannot establish compliance with the revised stall
 check.
+
+After the runner separated start-up from timed samples, the
+[short repeats](four-pane-comparison.md#retained-dashboard-failure-on-28-december-2026)
+completed five samples in 45 seconds and nine in 90 seconds. All four shells
+recovered in both runs. These checks establish that the revised runner can
+complete a short trial. Keep the release on hold until the 30-minute comparison
+and paired idle trials have been repeated with that runner.
