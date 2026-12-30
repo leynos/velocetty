@@ -123,7 +123,12 @@ type ConfigTraceRun = {
   revision: () => number;
 };
 
-const runConfigTrace = async (trace: readonly TraceStep[]): Promise<ConfigTraceRun> => {
+type BackoffProbe = {
+  readonly wait: () => Promise<void>;
+  readonly attempted: () => void;
+};
+
+const runConfigTrace = async (trace: readonly TraceStep[], probe?: BackoffProbe): Promise<ConfigTraceRun> => {
   const port = createMemoryConfigFileSystem();
   port.setFile(FILE_PATH, '{config: {fontSize: 14}}');
   const waits: number[] = [];
@@ -134,6 +139,7 @@ const runConfigTrace = async (trace: readonly TraceStep[]): Promise<ConfigTraceR
   const fileSystem = {
     ...port,
     rename: (from: Parameters<typeof port.rename>[0], to: Parameters<typeof port.rename>[1]) => {
+      probe?.attempted();
       const code = trace[operations] ?? 'OK';
       operations += 1;
       if (code !== 'OK') throw errorFor(code);
@@ -145,6 +151,7 @@ const runConfigTrace = async (trace: readonly TraceStep[]): Promise<ConfigTraceR
       fileSystem,
       sleep: async (milliseconds) => {
         waits.push(milliseconds);
+        await probe?.wait();
       },
       platform: 'linux',
       processId: () => 42,
@@ -169,6 +176,25 @@ const runConfigTrace = async (trace: readonly TraceStep[]): Promise<ConfigTraceR
   );
   return {outcome, operations, port, waits, logs, metrics, revision: () => revision};
 };
+
+test('a second filesystem attempt waits for the backoff to finish', async () => {
+  const delay = Promise.withResolvers<void>();
+  const events: string[] = [];
+  const result = runConfigTrace(['EBUSY', 'OK'], {
+    attempted: () => events.push('attempt'),
+    wait: () => {
+      events.push('waiting');
+      return delay.promise;
+    }
+  });
+  // Drain pending microtasks without depending on the duration of a real sleep.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const beforeRelease = [...events];
+  delay.resolve();
+  await result;
+  expect(beforeRelease).toEqual(['attempt', 'waiting']);
+  expect(events).toEqual(['attempt', 'waiting', 'attempt']);
+});
 
 const assertConfigTrace = async (trace: readonly TraceStep[]) => {
   const expected = interpret(trace, 3, 50, true);

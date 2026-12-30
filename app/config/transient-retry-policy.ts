@@ -46,6 +46,7 @@ export function classifyFileRefusal(code: string | undefined): FileRefusal {
 //@ requires attempt <= policy.maxAttempts
 //@ requires 1 <= policy.maxAttempts
 //@ requires 0 <= policy.gapMs
+//@ ensures (refusal === 'permission' || refusal === 'busy') && attempt < policy.maxAttempts ==> \result.kind === 'retry'
 //@ ensures \result.kind === 'retry' ==> (refusal === 'permission' || refusal === 'busy')
 //@ ensures \result.kind === 'retry' ==> attempt < policy.maxAttempts
 //@ ensures \result.kind === 'retry' ==> \result.nextAttempt === attempt + 1

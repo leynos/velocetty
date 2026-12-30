@@ -50,6 +50,7 @@ lemma decideRetry_ensures(refusal: RetryObservation, attempt: int, policy: Retry
   requires (attempt <= policy.maxAttempts)
   requires (1 <= policy.maxAttempts)
   requires (0 <= policy.gapMs)
+  ensures ((refusal.permission? || refusal.busy?) ==> (attempt < policy.maxAttempts) ==> decideRetry(refusal, attempt, policy).retry?)
   ensures (decideRetry(refusal, attempt, policy).retry? ==> (refusal.permission? || refusal.busy?))
   ensures (decideRetry(refusal, attempt, policy).retry? ==> (attempt < policy.maxAttempts))
   ensures (decideRetry(refusal, attempt, policy).retry? ==> (decideRetry(refusal, attempt, policy).nextAttempt == (attempt + 1)))
