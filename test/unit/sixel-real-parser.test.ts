@@ -14,7 +14,13 @@ type ParserObservation = Readonly<{
   diagnostics: ReadonlyArray<SixelDiagnostic>;
 }>;
 
-for (const mode of ['production', 'reduced', 'production-over-limit'] as const) {
+// Keep the original empty raster as well as a case rejected on height alone.
+for (const [mode, width, height, axisLimit] of [
+  ['production', 0, 33, 4096],
+  ['reduced', 0, 33, 8],
+  ['production-over-limit', 0, 4097, 4096],
+  ['height-only', 1, 4097, 4096]
+] as const) {
   test(`a bounded Sixel keeps images available (${mode})`, () => {
     const probePath = path.resolve(import.meta.dir, '../testUtils/sixel-real-parser-probe.ts');
     const child = spawnSync(process.execPath, [probePath, mode], {
@@ -37,11 +43,11 @@ for (const mode of ['production', 'reduced', 'production-over-limit'] as const) 
     expect(observation.diagnostics).toEqual([
       {
         category: 'empty-or-oversized-raster',
-        axisLimit: mode === 'reduced' ? 8 : 4096,
-        width: 0,
-        height: mode === 'production-over-limit' ? 4097 : 33,
-        widthRejected: true,
-        heightRejected: mode !== 'production',
+        axisLimit,
+        width,
+        height,
+        widthRejected: width === 0,
+        heightRejected: height > axisLimit,
         pixelBudgetRejected: false
       }
     ]);
