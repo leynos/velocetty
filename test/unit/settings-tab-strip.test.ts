@@ -90,7 +90,12 @@ const activeTabUids = (store: TestStore): string[] =>
 
 describe('tab strip', () => {
   test('looks up active sessions by group ID without enumerating the session map', () => {
-    const state = withTwoTerminals().getState();
+    const initial = withTwoTerminals().getState();
+    const state = {
+      ...initial,
+      sessions: initial.sessions.setIn(['sessions', 's1', 'title'], 'Build').setIn(['sessions', 's2', 'title'], 'Logs'),
+      ui: initial.ui.setIn(['activityMarkers', 's1'], true)
+    };
     const activeSessions = new Proxy(state.termGroups.activeSessions, {
       ownKeys() {
         throw new Error('Tab selection must not scan every active session');
@@ -98,12 +103,25 @@ describe('tab strip', () => {
     });
     const tabs = selectTabStrip({...state, termGroups: {...state.termGroups, activeSessions}});
     expect(tabs).toEqual(selectTabStrip(state));
+    expect(tabs.map(({title, hasActivity}) => [title, hasActivity])).toEqual([
+      ['Build', true],
+      ['Logs', false]
+    ]);
   });
 
   test('a missing active session leaves the terminal tab untitled and idle', () => {
-    const state = withTwoTerminals().getState();
+    const store = createTestStore();
+    addTerminal(store, 'undefined');
+    addTerminal(store, 's2');
+    const initial = store.getState();
+    const state = {
+      ...initial,
+      sessions: initial.sessions.setIn(['sessions', 'undefined', 'title'], 'Unrelated'),
+      ui: initial.ui.setIn(['activityMarkers', 'undefined'], true)
+    };
     const activeSessions = state.termGroups.activeSessions.without(() => true);
     const tabs = selectTabStrip({...state, termGroups: {...state.termGroups, activeSessions}});
+    expect(tabs.map((tab) => tab.uid)).toEqual(terminalUids(store));
     expect(tabs.map(({title, hasActivity}) => [title, hasActivity])).toEqual([
       ['', false],
       ['', false]

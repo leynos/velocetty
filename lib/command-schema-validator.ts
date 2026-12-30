@@ -304,10 +304,12 @@ const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, sc
     }
   }
 
-  const valueEntries = new Map(Object.entries(value));
   for (const [name, childSchema] of Object.entries(known)) {
-    const propertyValue = valueEntries.get(name);
-    if (propertyValue === undefined || !isJsonObject(childSchema)) {
+    if (!Object.hasOwn(value, name) || !isJsonObject(childSchema)) continue;
+    const propertyValue = value[name];
+    // The initial JSON check only traverses enumerable entries.
+    if (!isJsonValue(propertyValue)) {
+      report(walk, 'type', `${instancePath}/${name}`, `${schemaPath}/properties/${name}`, 'should be a JSON value');
       continue;
     }
     walkNode(childSchema, propertyValue, `${instancePath}/${name}`, `${schemaPath}/properties/${name}`, walk);

@@ -150,15 +150,17 @@ projects those gates actually compile. The first push of this change was green
 on `make check-fmt`, `make lint`, `make typecheck`, and `make test`, and red in
 CI on `bun run build:shared`.
 
-The four local gates run `tsconfig.typecheck.json`. That project includes
-`app/`, `lib/`, `cli/`, `typings/`, `shared/src/`, and — since this record was
-written — `test/`, and inherits `strict`, `noImplicitOverride`,
-`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`,
-`noUncheckedIndexedAccess`, `verbatimModuleSyntax`, and
-`useUnknownInCatchVariables` from `tsconfig.base.json`. The `shared/`,
-`frontend/`, `backend/`, and `app/tsconfig.build.json` projects each compile
-against the strict base and sit outside every gate, as does the
-`build/esbuild/` bundle. CI runs them; the local gate set does not.
+The local `make typecheck` gate runs `tsconfig.typecheck.json`. The separate
+`make lint` gate runs the linters. The typecheck project includes `app/`,
+`lib/`, `cli/`, `typings/`, `shared/src/`, and — since this record was written —
+`test/`. It inherits `noUncheckedIndexedAccess`, `strict`,
+`noImplicitOverride`, `noPropertyAccessFromIndexSignature`,
+`exactOptionalPropertyTypes`, `verbatimModuleSyntax`, and
+`useUnknownInCatchVariables` from the base. The `shared/`, `frontend/` and
+`backend/` builds use the strict base. The separate `app/tsconfig.build.json`
+extends that base but disables `exactOptionalPropertyTypes` and several other
+checks, including `noImplicitAny` and `noImplicitOverride`. CI exercises those
+builds and the `build/esbuild/` bundle separately from the local typecheck.
 
 `test/` joined the project after the first pass over the tree. It had been
 compiled by nothing: the production projects exclude it, and the unit runner
