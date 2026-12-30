@@ -1276,9 +1276,12 @@ callbacks cannot publish a later batch. The 16 ms timer and 200 KiB threshold
 include the UID in the size decision. Equality flushes the preceding batch. The
 incoming chunk belongs to the next batch before listeners receive the preceding
 one. Session queues frames produced by a synchronous data listener until all
-listeners receive the current frame. It emits exit only after delivery and any
-nested finish calls complete. One oversized input remains whole, so the
-threshold is no memory bound.
+listeners receive the current frame. A restore requested by an earlier listener
+places its barrier behind the frames that it flushed. The channel samples the
+produced offset at delivery and suppresses the barrier if the channel closed in
+the meantime. Session emits exit only after delivery and any nested finish
+calls complete. One oversized input remains whole, so the threshold is no
+memory bound.
 
 On Linux with Node 26.13.0, a native node-pty child writing bytes
 `F0 9F 98 80 E2 82` returned one emoji in default string mode. The incomplete

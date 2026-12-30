@@ -18,6 +18,7 @@ import {cliScriptPath} from './config/paths';
 import {productName, version} from './package.json';
 import {getDecoratedEnv} from './plugins';
 import DataBatcher from './session-data-batcher';
+import {isString} from './utils/runtime-guards';
 import {createSessionEnvironment} from './session-environment';
 import {resolveSessionExit} from './session-exit';
 import {formatSessionExitMessage} from './session-exit-message';
@@ -88,7 +89,7 @@ export default class Session extends EventEmitter {
   initTimestamp: number;
   profile!: string;
   // Keep the session exit signal behind any finish that can re-enter via data listeners.
-  private readonly pendingFrames: string[] = [];
+  private readonly pendingOutput: Array<string | (() => void)> = [];
   private batcherFinishDepth = 0;
   private exitPending = false;
   constructor(
@@ -171,22 +172,31 @@ export default class Session extends EventEmitter {
     }
   }
 
+  /** Order restore barriers after already queued frames. Example: session.afterOutputDelivery(emitBarrier). */
+  afterOutputDelivery(ready: () => void) {
+    if (this.pendingOutput.length > 0) this.pendingOutput.push(ready);
+    else ready();
+  }
+
   private deliverFrame(data: string) {
     // Keep the current frame in the queue until every listener has seen it.
     // Array iteration includes frames appended synchronously by a listener.
-    this.pendingFrames.push(data);
-    if (this.pendingFrames.length > 1) return;
+    this.pendingOutput.push(data);
+    if (this.pendingOutput.length > 1) return;
     try {
-      for (const frame of this.pendingFrames) this.emit('data', frame);
+      for (const entry of this.pendingOutput) {
+        if (isString(entry)) this.emit('data', entry);
+        else entry();
+      }
     } finally {
-      this.pendingFrames.length = 0;
+      this.pendingOutput.length = 0;
       this.emitExitIfReady();
     }
   }
 
   private emitExitIfReady() {
     if (!this.exitPending) return;
-    if (this.pendingFrames.length > 0 || this.batcherFinishDepth > 0) return;
+    if (this.pendingOutput.length > 0 || this.batcherFinishDepth > 0) return;
     this.exitPending = false;
     this.emit('exit');
   }
