@@ -50,12 +50,33 @@ async function mountLink(page: Page, plain: boolean) {
     const screen = term.element?.querySelector('.xterm-screen')?.getBoundingClientRect();
     if (!screen) throw new Error('No mounted terminal screen');
     return {
+      dragEnd: screen.left + (screen.width * 7.5) / term.cols,
       away: screen.top + screen.height / 2,
       secondRow: screen.top + (screen.height * 2.5) / term.rows,
       x: screen.left + (screen.width * 2.5) / term.cols,
       y: screen.top + screen.height / (2 * term.rows)
     };
   }, linkSequence(plain));
+}
+
+async function selectWithShift(page: Page, point: Awaited<ReturnType<typeof mountLink>>) {
+  await page.keyboard.down('Shift');
+  try {
+    await page.mouse.down();
+    try {
+      await page.mouse.move(point.dragEnd, point.y, {steps: 8});
+    } finally {
+      await page.mouse.up();
+    }
+  } finally {
+    await page.keyboard.up('Shift');
+  }
+  const selected = await page.evaluate(() => {
+    // SAFETY: mountLink verified this public xterm instance before the drag.
+    const terminal = globalThis.__velocettyRestoreCapture?.terminal as Terminal | undefined;
+    return terminal?.getSelection();
+  });
+  return selected;
 }
 
 async function checkActivation(
@@ -65,8 +86,22 @@ async function checkActivation(
   plain: boolean
 ) {
   const opened = await recordBrowserRequests(app);
-  const {x, y, secondRow, away} = await mountLink(page, plain);
+  const point = await mountLink(page, plain);
+  const {x, y, secondRow, away} = point;
   await hoverTerminalLink(page, {x, y, away});
+  if (activationKey === 'Shift') {
+    // Shift extends an existing anchor in xterm. Without one, a drag
+    // may leave no selection but must still never activate the URL.
+    await selectWithShift(page, point);
+    expect(await opened()).toEqual([]);
+    await hoverTerminalLink(page, {x, y, away});
+    await page.mouse.click(x, y);
+    await hoverTerminalLink(page, {x, y, away});
+    const text = await selectWithShift(page, point);
+    expect(text).toContain(plain ? 'ps:' : 'n l');
+    expect(await opened()).toEqual([]);
+    await hoverTerminalLink(page, {x, y, away});
+  }
   await page.mouse.click(x, y);
   expect(await opened()).toEqual([]);
   // A rapid out-and-back move can be coalesced on Windows. Use a separate

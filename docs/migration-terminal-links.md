@@ -16,6 +16,10 @@ modifier choices.
 A pop-up request can no longer insert a file path or URL into the terminal as
 dropped text. Direct navigation still uses the existing drop handler.
 
+When Shift activates links, hold Shift and click without dragging to open a
+link. Shift-drag extends an existing selection anchor. Without an anchor the
+drag can leave the selection empty. Neither drag opens the link.
+
 ## Link menus and keyboard activation
 
 Right-click a plain web address for **Open** and **Copy URL**. Labelled links
