@@ -1476,21 +1476,41 @@ The repository now bundles with esbuild by default:
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
 
-For the 5.5 checkpoint, `rendererExternalRequireMap` in
-`build/esbuild/constants.ts` maps the scoped `@xterm/*` renderer externals to
-their installed entry points. In `bin/snapshot-modules.mjs`,
-`snapshotRuntimeModules` includes `@xterm/addon-unicode11`.
-`snapshotOptionalModules` lists the core and the fit, image, search, web links
-and WebGL add-ons. The renderer imports `@xterm/addon-ligatures` separately.
-Keep legacy `xterm` and `xterm-addon-*` names out of the runtime dependencies,
-renderer aliases and snapshot lists. Run
-`bun test test/unit/xterm-package-family.test.ts` to check the package family
-and renderer aliases.
+The 6.0 renderer bundles the scoped terminal family together. The 5.5
+checkpoint mapped those packages through `rendererExternalRequireMap` and
+included them in the snapshot lists. Keep both mechanisms free of terminal
+packages on 6.0. The snapshot generator cannot parse the new distribution. Run
+`bun test test/unit/xterm-package-family.test.ts` to check this boundary. See
+the [6.0 checkpoint](xterm-runtime-smoke.md#scoped-60-application-checkpoint)
+for scrollbar colours, keyboard routing and cursor callbacks.
 
 Plug-ins must import terminal types from `@xterm/xterm` and add-on types from
 the matching `@xterm/addon-*` packages. See the
 [4.0.0 migration note](migration-xterm-5.5.md) and
 [ADR 018](adrs/adr-0018-scoped-xterm-55.md).
+
+### Experimental xterm.js 6 selection and cursor helpers
+
+These contracts describe the experimental xterm.js 6 checkpoint tracked by
+issue #321. [ADR 018](adrs/adr-0018-scoped-xterm-55.md) remains the proposed
+record for the earlier scoped 5.5 checkpoint.
+
+`lib/utils/resize-selection-record.ts` captures and compares a normal-buffer
+selection against its surrounding text and wrap context. It does not change the
+selection. `lib/utils/resize-selection.ts` provides
+`resizeWithSelection(term, resize)`, which owns marker creation and disposal
+and any selection changes. Pass a synchronous resize callback so the helper can
+capture before resizing and restore immediately afterwards. It restores only a
+range it can verify. It does not reconstruct an ambiguous selection.
+
+`lib/components/cursor-frame.ts` provides `cursorFrame` using the terminal's
+public `cols`, `rows`, `element` and `buffer.active` values. It converts the
+visible cursor position into CSS-pixel geometry from the rendered
+`.xterm-screen` rectangle. A pending-wrap column is clamped to `cols - 1`. It
+returns no frame for a cursor outside the visible rows, a detached grid or a
+grid with zero width or height. `lib/components/term.tsx` skips `onCursorMove`
+in those cases and no longer reads cell dimensions from the private
+`_core._renderService`.
 
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
@@ -2031,7 +2051,7 @@ tests set their own run counts and per-test timeouts.
 
 ### Runtime smoke harness
 
-Use the [scoped 5.5 add-on check](#scoped-55-add-ons) for the application. The
+Use the [scoped 6.0 add-on check](#scoped-60-add-ons) for the application. The
 standalone xterm.js 6 fixture is a separate manual check. Prepare the locked
 Electron install, `xvfb-run` and a staged Linux application built for the
 pinned Electron ABI. Follow the
@@ -2051,9 +2071,9 @@ disposable profile to check Bash startup, PTY resize and shell exit.
 )
 ```
 
-#### Scoped 5.5 add-ons
+#### Scoped 6.0 add-ons
 
-`test/runtime-smoke/addons.ts` checks the application's 5.5 DOM renderer. It
+`test/runtime-smoke/addons.ts` checks the application's 6.0 DOM renderer. It
 requires the built Electron entry `dist/app/e2e-entry.mjs`, the locked Electron
 binary, Python 3 and Xvfb on Linux. Prepare the entry and run the same check as
 the Linux fast lane.
@@ -2063,7 +2083,8 @@ bun run test:e2e:prepare
 bun run test:e2e:runtime-smoke
 ```
 
-See the [scoped add-on procedure](xterm-runtime-smoke.md#scoped-55-checkpoint)
+See the
+[scoped add-on procedure](xterm-runtime-smoke.md#scoped-60-application-checkpoint)
 for the checks and their limits.
 
 #### Rapid PTY redraws
@@ -2275,7 +2296,7 @@ qualification.
 The harness in `test/replay/` uses these contracts.
 
 - `visible-references.ts` uses `baselineFor` to choose `pictures-dom.json` for
-  DOM and `pictures-5.5.json` for WebGL. Its `composeBaseline` pairs each
+  DOM and `pictures-6.0.json` for WebGL. Its `composeBaseline` pairs each
   picture with the original 5.3 cell signature in `baseline.json`. Only the
   alternate screen accepts a second picture for the hidden cursor. Update the
   appropriate renderer file after reviewing a screenshot change and leave the
@@ -2343,7 +2364,7 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Run `bun run test:e2e:runtime-smoke` on Linux to exercise the
-  [scoped 5.5 add-ons](#scoped-55-add-ons).
+  [scoped 6.0 add-ons](#scoped-60-add-ons).
 - Executes Bun-driven smoke checks in `test/e2e/`.
 - Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
   pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary

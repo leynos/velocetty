@@ -12,21 +12,7 @@ export const snapshotRuntimeModules = [
   'redux',
   'reselect',
   'seamless-immutable',
-  'stylis',
-  '@xterm/addon-unicode11'
+  'stylis'
 ];
 
-export const snapshotOptionalModules = [
-  'args',
-  'mousetrap',
-  'open',
-  'react-dom',
-  'react-redux',
-  'react',
-  '@xterm/addon-fit',
-  '@xterm/addon-image',
-  '@xterm/addon-search',
-  '@xterm/addon-web-links',
-  '@xterm/addon-webgl',
-  '@xterm/xterm'
-];
+export const snapshotOptionalModules = ['args', 'mousetrap', 'open', 'react-dom', 'react-redux', 'react'];

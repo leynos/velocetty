@@ -65,3 +65,16 @@ The
 replaces the Canvas fallback used for the scoped package checkpoint with
 xterm.js's built-in DOM renderer. The package selection and migration decision
 above remains the record for issue #319.
+
+## Experimental 6.0 checkpoint, 29 December 2026
+
+For [issue #321](https://github.com/leynos/velocetty/issues/321), evaluate
+xterm.js 6.0 with the DOM fallback already established by #320. Keeping that
+fallback fixed lets the replay distinguish package changes from renderer
+changes. Bundle the core and its seven add-ons together so plug-ins and the
+terminal operate on one runtime. Use the public buffer and rendered grid for
+cursor geometry. Restore a selection only when its identity survives resize.
+
+This experiment leaves the 5.5 decision above proposed. The comparison in
+[#322](https://github.com/leynos/velocetty/issues/322) governs promotion. Keep
+the earlier checkpoints available for comparison and rollback.

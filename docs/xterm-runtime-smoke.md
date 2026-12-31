@@ -63,14 +63,84 @@ means no pixel exceeded that channel threshold, not exact image equality. On
 Ibara the glyph changed 104 pixels with the DOM renderer and 95 with WebGL.
 Both blank controls had zero pixels above the threshold.
 
-With WebGL active the fixture enters DEC private mode 2026 and sends four
-bursts. Each writes 32 successive digits at the origin followed by one letter
-in the same write. The parser reported B, C, D and E in order. All four
-intermediate images had zero pixels above the threshold versus A. Releasing the
-update changed 100 pixels above the threshold; an independent rendering of E
-had zero pixels above the threshold versus the released image. These are
-sampled observations under SwiftShader. They leave hardware rendering and the
-intervals between samples unverified. The frozen 5.3 trace remains unchanged.
+The fixture checks DOM first, then activates WebGL and repeats the same
+sequence. Each clear gets a separate write and two animation frames before
+capture. Without brackets the clear must expose the blank image. Inside DEC
+private mode 2026 it must still show A. Each of four further writes redraws 32
+digits and a final letter. The parser reported B, C, D and E in order. The
+released image matched an independent rendering of E. A separate update writes
+R and omits the terminator. The probe checks that the mode clears without
+another write and compares the recovered frame with an independent R.
+
+| Renderer | Unbracketed clear | Held clear | Held B to E | Released E | Held R | Recovered R |
+| -------- | ----------------- | ---------- | ----------- | ---------- | ------ | ----------- |
+| DOM      | 70                | 0          | 0 each      | 101        | 0      | 102         |
+| WebGL    | 69                | 0          | 0 each      | 100        | 0      | 100         |
+
+_Table 1. Changed pixels during xterm.js 6.0 redraws._
+
+Counts are pixels above the channel threshold compared with A. The frozen 5.3
+trace remains unchanged.
+
+### Packaged DEC 2026 repeat on 30 December 2026
+
+Ibara ran the Linux x64 build of #434 at `a3478c24` under WSL2, Xvfb and
+SwiftShader. A fresh `make build-fast` reproduced the existing `app.asar`. All
+18 reports identified xterm 6.0 and the same SHA-256 digest, checked again
+after each run.
+
+```text
+0efdfd6aa36cfd4506a07345edcb08edd1f4ba1346f0e0a7866d407212c0472b
+```
+
+The previous #432 archive (`0f1cfc09`) and the earlier #434 comparison
+(`942cfc9c`) are separate builds. To repeat this check, use #432 at `6ce4080d`,
+which includes the #424 filmstrip probe. Set `APP` to the absolute path of the
+candidate `dist/linux-unpacked/hyper` and `OUT` to a fresh scratch directory.
+Run from the probe checkout with its dependencies installed.
+
+```bash
+set -eu
+unset WAYLAND_DISPLAY
+for probe in synchronized abandoned-update; do
+  for renderer in dom webgl; do
+    xvfb-run -a -s '-screen 0 1920x1200x24' bun "test/replay/$probe.ts" \
+      "$OUT/$probe-$renderer" packaged "$APP" "$renderer" 6.0
+  done
+done
+```
+
+**Buffer.** In all six pairs the first line advanced from `STABLE A` to empty,
+then `READY` with a trailing space after the first byte of é, then `READY é B`.
+This held for both bracketed and unbracketed writes.
+
+**Atomic presentation.** The unbracketed clear and partial write produced two
+distinct images. Both synchronized samples retained the initial image. Both
+final images matched the independent reference twice consecutively, with the
+first match inside one second. Omitting B changed the reference. The table
+gives PNG SHA-256 prefixes. The two control columns show the unbracketed
+intermediate images.
+
+| Renderer and state | Initial and held | Control clear | Control partial | Final and reference |
+| ------------------ | ---------------- | ------------- | --------------- | ------------------- |
+| DOM initial        | d8204de1         | 9a9224c3      | fce68d79        | 1e467425            |
+| DOM resized        | bb3dc2df         | 133e76a3      | af4ab0d4        | 49c16786            |
+| DOM restored       | 7a8c1272         | 133e76a3      | 6c8d2c0e        | cba1b1f5            |
+| WebGL initial      | d89397d0         | e9ef6817      | 5ef0a2ce        | 848eb27a            |
+| WebGL resized      | 6fd10080         | 0c9bcea9      | ff7110b0        | 69d63797            |
+| WebGL restored     | 6066b345         | 0c9bcea9      | ffe08a41        | 98b8443d            |
+
+_Table 2. Packaged xterm.js 6.0 frame hashes during synchronized updates._
+
+**Recovery.** With the tab shown or hidden, omitted and late terminators
+produced the expected `RECOVER` text and matched independent images on DOM
+(`6796da04ab5d`) and WebGL (`09636fdf789d`). The next synchronized update and a
+sibling shell's repaint after exit also matched their references. A controlled
+clock separately confirmed that the mode was active at 999 ms and clear at
+1,001 ms while shown, hidden and restored.
+
+These single-cycle software samples cannot rule out flashes between captures or
+qualify physical GPUs. The release hold in #444 still applies.
 
 ## Short xterm 5.3 rapid PTY comparison
 
@@ -145,7 +215,7 @@ _Table 1. Observed timing ranges on Ibara in milliseconds._
 | Minimized  | 34.1–39.6                      | 8.3–13.8                      | 151.1–169.0                   |
 | Over pool  | 613.5–631.8                    | 587.8–606.0                   | 743.1–759.1                   |
 
-_Table 1. Observed delivery and restore timings by terminal mode._
+_Table 3. Observed xterm.js 5.3 delivery and restore timings by terminal mode._
 
 These two trials per mode describe this host. They cannot establish a
 regression threshold. The working-set sum across Electron processes ranged from
@@ -285,7 +355,7 @@ identical across each pair.
 | DOM               | 24                                            | Loaded                       |
 | WebGL             | 0                                             | Disposed on attachment       |
 
-_Table 2. Fira Code operator changes in the packaged xterm.js 5.5 build._
+_Table 4. Fira Code operator changes in the packaged xterm.js 5.5 build._
 
 In each launch, switching the OpenType contextual alternates feature (`calt`)
 off and on in a separate Chromium text element changed 862 pixels. Chromium
@@ -306,3 +376,89 @@ requesting ligatures. Neither change to renderer policy is part of this
 measurement. It does not settle
 [issue 507](https://github.com/leynos/velocetty/issues/507), which concerns the
 Windows xterm.js 6 preview and Monaspace Xenon NF stylistic sets.
+
+## Scoped 6.0 application checkpoint
+
+Pin the [6.0 release](https://github.com/xtermjs/xterm.js/releases/tag/6.0.0)
+and compatible add-ons through the lockfile. The snapshot generator cannot
+parse the new distribution. Bundle the whole terminal family into the renderer
+and regenerate the x64 and arm64 snapshots. Using a 5.5 executable with the new
+entry can otherwise report misleading results.
+
+The overview ruler uses an options object with a width of 20 pixels. The global
+WebKit scrollbar rules still apply to native scrollbars. For xterm's custom
+slider, Term passes the border colour through the normal, hover and active
+theme options. Changing only the border colour updates all three.
+
+The keyboard handler retains AltGraph handling. Unclaimed Alt+arrow keys emit
+CSI 1;3 followed by D, A, C or B for left, up, right or down, including in
+application cursor mode. A shortcut already accepted by the application
+suppresses terminal input. The shipped macOS keymap was exercised in a test
+harness. Native macOS routing remains unverified. In both 5.5 and 6.0 a focused
+terminal consumed Ctrl+Alt+Left before the body listener received it.
+
+The packaged Linux test reads all four arrows from the PTY in both modes. The
+Linux keymap leaves Alt+arrow unbound. Ctrl+Shift+F opens search once without
+writing to the shell. In a separate probe, the configured tab shortcuts
+Ctrl+Alt+Left and Ctrl+Alt+Right sent CSI 1;7 D and CSI 1;7 C instead of
+dispatching. Issue #473 tracks this pre-existing routing gap.
+
+A vertical resize can clear a selection in 6.0. The shared guard from #463
+tracks normal-buffer rows with markers during a synchronous fit or resize. It
+leaves an existing selection untouched and restores a lost range only when its
+position and text can be verified. It does not promise to recover ambiguous
+reflow or alternate-screen selections. A mouse selection ending at the start of
+a wrapped row can be restored at the preceding right edge. At a hard break,
+that edge would omit the selected newline, so the guard skips restoration.
+
+Proposed APIs remain enabled for existing add-ons. Cursor callbacks use the
+rendered grid and public row and column counts. Detached grids are skipped. No
+progress or clipboard control sequence provider is installed.
+
+Run the previous trace commands. The DOM pictures and all semantic signatures
+are unchanged. In WebGL the two pictures with a visible cursor differ only
+inside that cell. The configured translucent cursor now appears darker over
+black. Compare against pictures-6.0.json, retaining the 5.5 file for rollback.
+
+Four more launches per backend under Xvfb preserved all cell signatures. The
+160 by 66 WebGL crop matched the earlier image interior at offset (1, 1) at all
+four checkpoints with the cursor visible. Other blink phases changed only the
+cursor cell. DOM pictures were unchanged.
+
+On Linux x64 under Xvfb, Electron 45.2.1 passed two launches per backend. The
+packaged Bash probe resized from 55 × 16 to 68 × 17 and exited. Packaging used
+staged native modules with npmRebuild disabled. The add-on probe checked
+search, links and sixel. The zoom tests cover 75%, 100%, 125% and 200%.
+
+The split-frame control exposed partial output. DOM and SwiftShader WebGL held
+the synchronized picture through resize and tab restoration. Both also
+recovered a missing terminator, including the 999 ms and 1,001 ms clock checks.
+All 24 recap frames parsed at each of four rates per backend. The three cursor
+response traces matched 5.5, including the earlier U+0600 difference from 5.3.
+
+Keep this checkpoint in draft for real IME, physical GPU, plug-in and packaged
+platform qualification. See issues #317, #322 and #340 for the remaining
+comparisons. Use the DOM fallback checkpoint before this upgrade for rollback.
+
+### Fira Code shaping in the 6.0 package
+
+With xterm.js 6.0.0 and `@xterm/addon-ligatures` 0.10.0, the DOM renderer
+joined the Fira Code operators when requested. WebGL still showed no
+difference. The add-on sets `calt` on the terminal element during activation
+and clears it on disposal. The application disposes it when WebGL attaches.
+
+On 30 December 2026 the 6.0 probe repeated the
+[5.5 comparison](#fira-code-shaping-in-the-55-package) with the unpacked
+Electron 45.2.1 application at `fbd3bfa5ae8eadfd276f9e8ceebf74dc9e3ad0c7` on
+WSL2 with Xvfb and SwiftShader. The SHA-256 of `resources/app.asar` was
+`0efdfd6aa36cfd4506a07345edcb08edd1f4ba1346f0e0a7866d407212c0472b`. The
+independent Chromium sample changed 862 pixels on every launch. The plain row
+remained unchanged on both renderers.
+
+The DOM toggle changed 896 pixels. With ligatures enabled the operator spans
+matched forced `calt` on exactly and differed from forced off by 893 pixels.
+With ligatures disabled they matched forced off exactly and differed from
+forced on by 896 pixels. WebGL changed zero pixels across the toggle. The
+software WebGL and canvas font limitations from the 5.5 comparison still apply.
+These Linux results do not establish support for the Windows font features in
+[issue 507](https://github.com/leynos/velocetty/issues/507).

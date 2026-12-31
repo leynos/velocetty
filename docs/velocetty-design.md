@@ -1763,10 +1763,19 @@ User overrides:
 ## Rendering: WebGL only for visible panes
 
 Issue #320 supersedes the Canvas fallback in roadmap item 2.1.1. Scoped
-xterm.js 5.5 uses its built-in DOM renderer when WebGL detaches. The pool
+xterm.js 6.0 uses its built-in DOM renderer when WebGL detaches. The pool
 limit, retry cooldown (2.1.2) and allocation metrics (2.2.1) still apply.
 `lib/utils/webgl-renderer-pool.ts` coordinates shared slots and capacity waits
 across mounted terminal panes.
+
+The
+[experimental 6.0 checkpoint](adrs/adr-0018-scoped-xterm-55.md#experimental-60-checkpoint-29-december-2026)
+bundles the core and add-ons in the renderer. They stay outside the packaged
+external require map. Cursor hooks measure the connected grid and convert
+public buffer coordinates to viewport rows. A synchronous fit may clear a
+selection. Temporary markers track its lines through reflow, and the renderer
+only restores a verified range with the original text. Ambiguous ranges stay as
+xterm left them.
 
 
 

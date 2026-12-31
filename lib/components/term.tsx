@@ -4,6 +4,7 @@
  * Visible panes use pooled WebGL with a DOM fallback. Unicode 11, search,
  * ligatures and image handling share the same terminal instance.
  */
+import {cursorFrame} from './cursor-frame';
 import * as electron from 'electron';
 import React from 'react';
 
@@ -39,6 +40,7 @@ import {useTranslation} from '../hooks/use-translation';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
 import {clock} from '../utils/clock';
 import {ObjectTypedKeys} from '../utils/object';
+import {resizeWithSelection} from '../utils/resize-selection';
 import {isPaneVisible} from '../utils/pane-visibility';
 import {shouldInterceptFilePaste as platformNeedsFileListPaste} from '../utils/paste';
 import {decorate} from '../utils/plugins';
@@ -69,10 +71,6 @@ type RendererReportPayload = Readonly<{
 
 // SAFETY: This constructor is used only for durations already measured in milliseconds.
 const asTimeMs = (value: number): TimeMs => value as TimeMs;
-type TerminalRenderDimensions = {
-  _core: {_renderService: {dimensions: {actualCellWidth: number; actualCellHeight: number}}};
-};
-
 const SearchBox = decorate(_SearchBox, 'SearchBox');
 
 type TranslatedSearchBoxProps = Omit<
@@ -165,6 +163,9 @@ const getTermOptions = (props: TermProps): ITerminalOptions => {
       cursor: props.cursorColor,
       cursorAccent: props.cursorAccentColor,
       selectionBackground: props.selectionColor,
+      scrollbarSliderBackground: props.borderColor,
+      scrollbarSliderHoverBackground: props.borderColor,
+      scrollbarSliderActiveBackground: props.borderColor,
       black: props.colors.black,
       red: props.colors.red,
       green: props.colors.green,
@@ -183,7 +184,7 @@ const getTermOptions = (props: TermProps): ITerminalOptions => {
       brightWhite: props.colors.lightWhite
     },
     screenReaderMode: props.screenReaderMode,
-    overviewRulerWidth: 20,
+    overviewRuler: {width: 20},
     allowProposedApi: true
   };
 };
@@ -351,7 +352,7 @@ export default class Term extends React.PureComponent<
       this.term.element.style.padding = props.padding;
     }
 
-    this.fitAddon.fit();
+    resizeWithSelection(this.term, () => this.fitAddon.fit());
     this.syncRendererForVisibility();
 
     if (this.props.isTermActive) {
@@ -409,22 +410,12 @@ export default class Term extends React.PureComponent<
     props.onResize(this.term.cols, this.term.rows);
 
     if (props.onCursorMove) {
-      this.disposableListeners.push(
-        this.term.onCursorMove(() => {
-          // SAFETY: Cursor geometry uses private cell dimensions exposed by the active xterm renderer.
-          const {actualCellWidth, actualCellHeight} = (this.term as typeof this.term & TerminalRenderDimensions)._core
-            ._renderService.dimensions;
-          const cursorFrame = {
-            x: this.term.buffer.active.cursorX * actualCellWidth,
-            y: this.term.buffer.active.cursorY * actualCellHeight,
-            width: actualCellWidth,
-            height: actualCellHeight,
-            col: this.term.buffer.active.cursorX,
-            row: this.term.buffer.active.cursorY
-          };
-          props.onCursorMove?.(cursorFrame);
-        })
-      );
+      // Scrolling can move the visible cursor cell without moving the cursor in the buffer.
+      const publishCursor = () => {
+        const frame = cursorFrame(this.term);
+        if (frame) this.props.onCursorMove?.(frame);
+      };
+      this.disposableListeners.push(this.term.onCursorMove(publishCursor), this.term.onScroll(publishCursor));
     }
 
     this.disposableListeners.push(
@@ -655,7 +646,7 @@ export default class Term extends React.PureComponent<
 
   resize(size: TerminalSize) {
     const {cols, rows} = size;
-    this.term.resize(cols, rows);
+    resizeWithSelection(this.term, () => this.term.resize(cols, rows));
   }
 
   selectAll() {
@@ -666,7 +657,7 @@ export default class Term extends React.PureComponent<
     if (!this.termWrapperRef) {
       return;
     }
-    this.fitAddon.fit();
+    resizeWithSelection(this.term, () => this.fitAddon.fit());
   }
 
   keyboardHandler = (e: KeyboardEvent & {catched?: boolean}) => {

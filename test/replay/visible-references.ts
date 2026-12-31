@@ -4,17 +4,17 @@
  * visible-pass adapters, keeping expected data separate from capture logic.
  */
 import original from './baseline.json';
-import webglPictures from './pictures-5.5.json';
+import webglPictures from './pictures-6.0.json';
 import domPictures from './pictures-dom.json';
 
 type Frame = Readonly<{id: string; picture: string; hiddenCursorPicture?: string}>;
 
 /**
- * Pair each 5.3 cell hash with its 5.5 cursor images.
+ * Pair each 5.3 cell hash with its 6.0 cursor images.
  * Example: composeBaseline(pictures) preserves the original frame order.
  * @throws {Error} When a frame from the cell baseline has no matching picture.
  */
-export function composeBaseline(frames: readonly Frame[], label = '5.5') {
+export function composeBaseline(frames: readonly Frame[], label = '6.0') {
   return original.map(({id, signature}) => {
     const current = frames.find((frame) => frame.id === id);
     if (!current) throw new Error(`Missing ${label} screenshot for ${id}`);

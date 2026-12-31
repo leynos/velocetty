@@ -7,7 +7,7 @@ import type {ElectronApplication, Page} from 'playwright';
 import {z} from 'zod';
 import {hide} from '../replay/surfaces';
 import domPictures from '../replay/pictures-dom.json';
-import webglPictures from '../replay/pictures-5.5.json';
+import webglPictures from '../replay/pictures-6.0.json';
 import original from '../replay/baseline.json';
 import {checkpointPictures} from '../replay/visible-verdict';
 import {replayOptions} from '../replay/cli';
