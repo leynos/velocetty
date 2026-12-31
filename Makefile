@@ -1,4 +1,4 @@
-.PHONY: all fmt check-fmt typecheck lint test coverage build build-fast \
+.PHONY: all fmt check-fmt typecheck lint test coverage build build-fast yamllint actionlint \
 	clean markdownlint nixie spelling prove proofs proofs-fresh
 
 MDLINT ?= markdownlint-cli2
@@ -36,9 +36,8 @@ check-fmt:
 typecheck:
 	bun run check:types
 
-lint: proofs-fresh
+lint: proofs-fresh yamllint actionlint
 	bun run lint
-	@if command -v actionlint >/dev/null 2>&1; then actionlint; else echo "actionlint not installed; skipping"; fi
 
 test:
 	bun run test:unit:run
@@ -78,3 +77,14 @@ proofs: prove # Alias for `prove`, kept for the ExecPlan's documented commands
 
 proofs-fresh: # Reject a hand-edited or stale generated Dafny artefact
 	bun scripts/check-proof-freshness.mjs
+
+YAMLLINT ?= yamllint
+ACTIONLINT ?= actionlint
+
+# yamllint reads `.yamllint.yml`, which extends `.yamllint-estate.yml`, and
+# resolves that path against the working directory, so it runs from the root.
+yamllint: ## Lint every tracked YAML file strictly
+	git ls-files -z '*.yml' '*.yaml' | xargs -0 -r $(YAMLLINT) --strict --
+
+actionlint: ## Lint the GitHub Actions workflows, including their shell scripts
+	$(ACTIONLINT)

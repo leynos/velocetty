@@ -1700,8 +1700,11 @@ install it with `bun install -g markdownlint-cli2` so it is on `PATH`.
 
 Biome owns formatting and general lint rules. Oxlint adds the recommended
 Unicorn and `ai-deslop` rule sets; `make lint` runs both linters and the
-package boundary check. The exact rule list, pins, and the documented `null`
-exception are recorded in [ADR 006](adrs/adr-0006-oxlint-plugin-strategy.md).
+package boundary check. `make lint` also runs `yamllint --strict` over every
+tracked YAML file and `actionlint` over the workflows, so put yamllint 1.38.0
+(`uv tool install 'yamllint==1.38.0'`) and actionlint 1.7.12 on `PATH`. The
+exact rule list, pins, and the documented `null` exception are recorded in
+[ADR 006](adrs/adr-0006-oxlint-plugin-strategy.md).
 
 Run the standard gates before opening a pull request:
 
