@@ -1,7 +1,7 @@
 /**
  * @file Wire scoped xterm to configuration props and terminal IPC.
  * TermProps in typings/hyper.d.ts supply the terminal and add-on contracts.
- * Visible panes use pooled WebGL with a Canvas fallback. Unicode 11, search,
+ * Visible panes use pooled WebGL with a DOM fallback. Unicode 11, search,
  * ligatures and image handling share the same terminal instance.
  */
 import * as electron from 'electron';
@@ -11,7 +11,6 @@ import Color from 'color';
 import isEqual from 'lodash/isEqual';
 import {Terminal} from '@xterm/xterm';
 import type {ITerminalOptions, IDisposable} from '@xterm/xterm';
-import {CanvasAddon} from '@xterm/addon-canvas';
 import {FitAddon} from '@xterm/addon-fit';
 import {ImageAddon} from '@xterm/addon-image';
 import {LigaturesAddon} from '@xterm/addon-ligatures';
@@ -43,7 +42,13 @@ import {ObjectTypedKeys} from '../utils/object';
 import {isPaneVisible} from '../utils/pane-visibility';
 import {shouldInterceptFilePaste as platformNeedsFileListPaste} from '../utils/paste';
 import {decorate} from '../utils/plugins';
-import {WebGLContextPool} from '../utils/webgl-context-pool';
+import {
+  acquireWebGLSlot,
+  getWebGLPoolCoordinator,
+  releaseWebGLSlot,
+  waitForWebGLSlot
+} from '../utils/webgl-renderer-pool';
+import {decideWebGLRetry, WebGLRetryState} from '../utils/webgl-retry-state';
 
 import _SearchBox from './search-box';
 import * as styles from './term.module.css';
@@ -121,7 +126,6 @@ const isWebgl2Supported = (() => {
   };
 })();
 
-const DEFAULT_WEBGL_MAX_CONTEXTS = 16;
 const KEYDOWN_TIMESTAMP_QUEUE_LIMIT = 64;
 const KEYDOWN_TIMESTAMP_MAX_AGE_MS = 5000;
 const NON_WRITING_KEYS = new Set([
@@ -135,45 +139,6 @@ const NON_WRITING_KEYS = new Set([
   'ScrollLock',
   'Shift'
 ]);
-
-// Pool entries are logical slot tokens, not reusable WebGL context objects.
-type WebGLPoolSlot = Readonly<{paneId: string}>;
-
-// These module-level singletons coordinate WebGL ownership across all Term instances.
-// The pool is created on first access and intentionally lives for the renderer lifetime.
-let sharedWebGLContextPool: WebGLContextPool<WebGLPoolSlot> | null = null;
-let sharedWebGLContextPoolMax: number | null = null;
-const webGLPoolReleaseHandlers = new Map<string, () => void>();
-
-const resolveWebGLMaxContexts = (value: number) => {
-  return Number.isInteger(value) && value > 0 ? value : DEFAULT_WEBGL_MAX_CONTEXTS;
-};
-
-const getWebGLContextPool = (maxContexts: number) => {
-  const resolvedMaxContexts = resolveWebGLMaxContexts(maxContexts);
-
-  if (!sharedWebGLContextPool) {
-    sharedWebGLContextPool = new WebGLContextPool<WebGLPoolSlot>({maxContexts: resolvedMaxContexts});
-    sharedWebGLContextPoolMax = resolvedMaxContexts;
-    return sharedWebGLContextPool;
-  }
-
-  if (sharedWebGLContextPoolMax !== resolvedMaxContexts) {
-    console.warn(
-      'Changing `webGLRendererMaxContexts` at runtime recreates the shared pool and re-syncs active terminals. ' +
-        `Applying ${resolvedMaxContexts}.`
-    );
-
-    sharedWebGLContextPool = new WebGLContextPool<WebGLPoolSlot>({maxContexts: resolvedMaxContexts});
-    sharedWebGLContextPoolMax = resolvedMaxContexts;
-
-    for (const releaseHandler of webGLPoolReleaseHandlers.values()) {
-      releaseHandler();
-    }
-  }
-
-  return sharedWebGLContextPool;
-};
 
 const getTermOptions = (props: TermProps): ITerminalOptions => {
   // Set a background colour only if it is opaque
@@ -257,7 +222,6 @@ export default class Term extends React.PureComponent<
   bellSound: HTMLAudioElement | null;
   fitAddon: FitAddon;
   searchAddon: SearchAddon;
-  canvasAddon: CanvasAddon | null;
   webglAddon: WebglAddon | null;
   ligaturesAddon: LigaturesAddon | null;
   static rendererTypes: Partial<Record<RendererUid, RendererType>> = {};
@@ -269,6 +233,9 @@ export default class Term extends React.PureComponent<
   visibilityFrame: number | null;
   hasWarnedAboutTransparentWebGL: boolean;
   hasWarnedAboutUnsupportedWebGL: boolean;
+  // Failure history may decay while the pane is still waiting for a free slot.
+  private readonly webglRetryState = new WebGLRetryState();
+  private readonly webglPoolCoordinator = getWebGLPoolCoordinator();
   webglFailureCount: number;
   webglLastFailureAt: number;
   webglCooldownMs: number;
@@ -303,7 +270,6 @@ export default class Term extends React.PureComponent<
     this.bellSound = null;
     this.fitAddon = new FitAddon();
     this.searchAddon = new SearchAddon();
-    this.canvasAddon = null;
     this.webglAddon = null;
     this.ligaturesAddon = null;
     this.visibilityFrame = null;
@@ -779,13 +745,14 @@ export default class Term extends React.PureComponent<
   }
 
   private getCurrentRendererType(): RendererType {
-    return Term.rendererTypes[asRendererUid(this.props.uid)] ?? 'Canvas';
+    return Term.rendererTypes[asRendererUid(this.props.uid)] ?? 'DOM';
   }
 
   private createRuntimeMetricsSnapshot(): RendererRuntimeMetrics {
     return {
       inputKeydownToSend: {...this.runtimeInputLatencyMetrics},
       frameTiming: {...this.runtimeFrameTimingMetrics},
+      deferredWebGLRetries: this.webglRetryState.deferredCount,
       reportIntervalMs: RUNTIME_METRICS_REPORT_INTERVAL_MS,
       updatedAtMs: clock.now()
     };
@@ -886,10 +853,11 @@ export default class Term extends React.PureComponent<
   }
 
   onWebGLContextLoss = () => {
-    console.warn('WebGL context lost. Falling back to canvas-based rendering.');
+    console.warn('WebGL context lost. Falling back to DOM-based rendering.');
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
-    this.ensureCanvasRenderer('context-loss');
+    this.ensureDOMRenderer('context-loss');
+    this.webglRetryState.onFailure();
     this.scheduleRendererVisibilitySync();
     this.scheduleDeterministicRendererRetry();
   };
@@ -897,11 +865,14 @@ export default class Term extends React.PureComponent<
   onWebGLEvicted = () => {
     this.recordWebGLFailure();
     this.detachWebGLRenderer();
-    this.ensureCanvasRenderer('pool-evicted');
+    this.ensureDOMRenderer('pool-evicted');
+    this.webglRetryState.onFailure();
     this.scheduleDeterministicRendererRetry();
   };
 
   scheduleDeterministicRendererRetry = () => {
+    // A reveal during cooldown rearms a cancelled timer without a new failure.
+    // The delayed attempt must still wait its turn for a slot.
     if (this.webglRetryTimer !== null) {
       return;
     }
@@ -927,7 +898,7 @@ export default class Term extends React.PureComponent<
     if (!this.hasWarnedAboutTransparentWebGL) {
       console.warn(
         'WebGL Renderer has been disabled since it does not support transparent backgrounds yet. ' +
-          'Falling back to canvas-based rendering.'
+          'Falling back to DOM-based rendering.'
       );
       this.hasWarnedAboutTransparentWebGL = true;
     }
@@ -935,7 +906,7 @@ export default class Term extends React.PureComponent<
 
   private warnAboutUnsupportedWebGL() {
     if (!this.hasWarnedAboutUnsupportedWebGL) {
-      console.warn('WebGL2 is not supported on your machine. Falling back to canvas-based rendering.');
+      console.warn('WebGL2 is not supported on your machine. Falling back to DOM-based rendering.');
       this.hasWarnedAboutUnsupportedWebGL = true;
     }
   }
@@ -959,6 +930,7 @@ export default class Term extends React.PureComponent<
   }
 
   private markWebGLInitSuccess() {
+    this.webglRetryState.onAttach();
     this.webglFailureCount = 0;
     this.webglLastFailureAt = 0;
   }
@@ -1021,12 +993,7 @@ export default class Term extends React.PureComponent<
     });
   }
 
-  ensureCanvasRenderer(reason?: RendererFallbackReason) {
-    if (!this.canvasAddon) {
-      this.canvasAddon = new CanvasAddon();
-      this.term.loadAddon(this.canvasAddon);
-    }
-
+  ensureDOMRenderer(reason?: RendererFallbackReason) {
     if (this.props.disableLigatures) {
       this.ligaturesAddon?.dispose();
       this.ligaturesAddon = null;
@@ -1035,12 +1002,11 @@ export default class Term extends React.PureComponent<
       this.term.loadAddon(this.ligaturesAddon);
     }
 
-    Term.reportRenderer({uid: asRendererUid(this.props.uid), type: 'Canvas', reason});
+    Term.reportRenderer({uid: asRendererUid(this.props.uid), type: 'DOM', reason});
   }
 
   detachWebGLRenderer() {
-    webGLPoolReleaseHandlers.delete(this.props.uid);
-    sharedWebGLContextPool?.release(this.props.uid);
+    releaseWebGLSlot(this.props.uid, this.webglPoolCoordinator);
 
     if (this.webglAddon) {
       this.webglAddon.dispose();
@@ -1048,29 +1014,31 @@ export default class Term extends React.PureComponent<
     }
   }
 
-  ensureWebGLRenderer(webGLContextPool = getWebGLContextPool(this.props.webGLRendererMaxContexts)) {
-    try {
-      // Acquire/release manages logical slot ownership only. Each pane still
-      // owns its own WebglAddon instance and underlying browser WebGL context.
-      webGLContextPool.acquire(
-        this.props.uid,
-        () => ({paneId: this.props.uid}),
-        (_context, paneId) => {
-          const releaseHandler = webGLPoolReleaseHandlers.get(paneId);
-          releaseHandler?.();
-        }
-      );
-      webGLPoolReleaseHandlers.set(this.props.uid, this.onWebGLEvicted);
+  retryWebGLRenderer(pool = this.webglPoolCoordinator.pool) {
+    if (
+      decideWebGLRetry({pending: this.webglRetryState.pending, poolSize: pool.size, poolMax: pool.maxContexts}) ===
+      'wait'
+    ) {
+      const isNewWait = waitForWebGLSlot({
+        pool,
+        uid: this.props.uid,
+        schedule: this.scheduleRendererVisibilitySync,
+        coordinator: this.webglPoolCoordinator
+      });
+      this.webglRetryState.onWait(isNewWait);
+      if (isNewWait) this.maybeReportRuntimeMetrics(true);
+      return;
+    }
+    this.ensureWebGLRenderer(pool);
+  }
 
+  ensureWebGLRenderer(pool = this.webglPoolCoordinator.pool) {
+    try {
+      acquireWebGLSlot(pool, this.props.uid, this.onWebGLEvicted, this.webglPoolCoordinator);
       if (!this.webglAddon) {
         this.webglAddon = new WebglAddon();
         this.term.loadAddon(this.webglAddon);
         this.webglAddon.onContextLoss(this.onWebGLContextLoss);
-      }
-
-      if (this.canvasAddon) {
-        this.canvasAddon.dispose();
-        this.canvasAddon = null;
       }
 
       if (this.ligaturesAddon) {
@@ -1082,10 +1050,11 @@ export default class Term extends React.PureComponent<
       this.clearRendererRetryTimer();
       Term.reportRenderer({uid: asRendererUid(this.props.uid), type: 'WebGL'});
     } catch (error) {
-      console.warn('WebGL renderer initialization failed. Falling back to canvas-based rendering.', error);
+      console.warn('WebGL renderer initialization failed. Falling back to DOM-based rendering.', error);
       this.recordWebGLFailure();
       this.detachWebGLRenderer();
-      this.ensureCanvasRenderer('webgl-init-failed');
+      this.ensureDOMRenderer('webgl-init-failed');
+      this.webglRetryState.onFailure();
       this.scheduleDeterministicRendererRetry();
     }
   }
@@ -1112,15 +1081,20 @@ export default class Term extends React.PureComponent<
     const hasFailureCooldown = this.hasWebGLFailureCooldown();
     if (!paneVisible || !this.canUseWebGLRenderer(hasFailureCooldown)) {
       this.detachWebGLRenderer();
-      this.ensureCanvasRenderer();
+      this.ensureDOMRenderer();
       if (paneVisible && hasFailureCooldown) {
+        this.webglRetryState.onFailure();
         this.scheduleDeterministicRendererRetry();
+      } else {
+        this.webglRetryState.onIneligible(false);
+        this.clearRendererRetryTimer();
       }
       return;
     }
 
-    const webGLContextPool = getWebGLContextPool(this.props.webGLRendererMaxContexts);
-    this.ensureWebGLRenderer(webGLContextPool);
+    const webGLContextPool = this.webglPoolCoordinator.reconfigure(this.props.webGLRendererMaxContexts);
+    if (this.webglRetryState.pending) this.retryWebGLRenderer(webGLContextPool);
+    else this.ensureWebGLRenderer(webGLContextPool);
   }
 
   private hasFontPropsChanged(prevProps: TermProps): boolean {
@@ -1258,8 +1232,6 @@ export default class Term extends React.PureComponent<
 
     this.maybeReportRuntimeMetrics(true);
     this.detachWebGLRenderer();
-    this.canvasAddon?.dispose();
-    this.canvasAddon = null;
     this.ligaturesAddon?.dispose();
     this.ligaturesAddon = null;
     if (this.visibilityFrame !== null) {

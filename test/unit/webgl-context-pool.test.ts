@@ -2,6 +2,7 @@
 import {describe, expect, test} from 'bun:test';
 
 import {WebGLContextPool} from '../../lib/utils/webgl-context-pool';
+import {WebGLCapacityWaitQueue} from '../../lib/utils/webgl-renderer-pool';
 
 type MockContext = {
   id: string;
@@ -185,4 +186,41 @@ describe('WebGLContextPool', () => {
     expect(() => new WebGLContextPool<MockContext>({maxContexts: -1})).toThrow(RangeError);
     expect(() => new WebGLContextPool<MockContext>({maxContexts: 1.5})).toThrow(RangeError);
   });
+});
+
+test('capacity waits survive LRU transfers and end after a real release', () => {
+  const pool = new WebGLContextPool<MockContext>({maxContexts: 1});
+  const waiting = new WebGLCapacityWaitQueue();
+  const create = createFactory();
+  const calls: string[] = [];
+  pool.acquire('owner', create);
+  expect(waiting.wait({paneId: 'waiting', schedule: () => calls.push('waiting')})).toBe(true);
+  expect(waiting.wait({paneId: 'waiting', schedule: () => calls.push('duplicate')})).toBe(false);
+  waiting.wait({paneId: 'closed', schedule: () => calls.push('closed')});
+  waiting.cancel('closed');
+  pool.release('closed');
+  expect(pool.acquire('replacement', create).evictedPaneId).toBe('owner');
+  expect(calls).toEqual([]);
+  pool.release('replacement', () => calls.push('disposed'));
+  expect(waiting.wakeAll()).toEqual(['waiting']);
+  expect(calls).toEqual(['disposed', 'waiting']);
+  pool.acquire('next', create);
+  pool.release('next');
+  expect(waiting.wakeAll()).toEqual([]);
+  expect(calls).toEqual(['disposed', 'waiting']);
+});
+
+test('pool replacement wakes pending panes but skips one that already acquired explicitly', () => {
+  const pool = new WebGLContextPool<MockContext>({maxContexts: 1});
+  const waiting = new WebGLCapacityWaitQueue();
+  const create = createFactory();
+  const calls: string[] = [];
+  pool.acquire('a', create);
+  waiting.wait({paneId: 'b', schedule: () => calls.push('b')});
+  waiting.wait({paneId: 'c', schedule: () => calls.push('c')});
+  waiting.cancel('b');
+  pool.acquire('b', create);
+  pool.clear();
+  expect(waiting.wakeAll()).toEqual(['c']);
+  expect(calls).toEqual(['c']);
 });

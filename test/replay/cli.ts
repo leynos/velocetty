@@ -14,19 +14,33 @@ import {_electron} from 'playwright';
 import {createIsolatedE2EEnvironment} from '../e2e/electron-e2e-helpers';
 import {localPtyFiles} from './pty-files';
 import {visiblePorts} from './visible-ports';
+import {baselineFor} from './visible-references';
+import {exerciseLoss} from './loss';
 import {replayPtyCommands} from './pty-runtime';
 import {resetProbe} from './probe';
 import {recovery} from './recovery';
 import {checkpointPassSteps} from './replay-checkpoints';
 import {verify, assertFinalSentinel} from './compare';
 
-/** Example: bun test/replay/run.ts dist/replay hidden runs a hidden-tab restore. */
-export function replayOptions(): ReplayRequest {
-  const destination = process.argv[2];
+function replayArguments(args: readonly string[]) {
+  const [destination, pass, ...renderer] = args;
   if (!destination) throw new Error('Pass a scratch evidence directory');
-  const result = z.enum(['--soak', 'hidden', 'minimized', 'over-pool']).optional().safeParse(process.argv.at(3));
+  const result = z.enum(['trace', 'loss', '--soak', 'hidden', 'minimized', 'over-pool']).optional().safeParse(pass);
   if (!result.success) throw new Error('Unknown replay mode');
   const mode = result.data;
+  const allowed = mode === 'trace' ? z.enum(['dom', 'webgl']) : z.literal('webgl');
+  const backend = z.array(allowed).max(1).safeParse(renderer);
+  if (!backend.success) throw new Error('Expected webgl or trace dom');
+  return {destination, mode, renderer: backend.data[0] ?? 'webgl'};
+}
+
+/** Example: bun test/replay/run.ts dist/replay hidden runs a hidden-tab restore. */
+export function replayOptions(args: readonly string[] = process.argv.slice(2)): ReplayRequest {
+  const {destination, mode, renderer} = replayArguments(args);
+  const visible =
+    renderer === 'webgl'
+      ? visiblePorts
+      : {...visiblePorts, references: {...visiblePorts.references, baseline: baselineFor(renderer)}};
   return {
     launch: {
       seed: JSON.stringify({
@@ -35,7 +49,7 @@ export function replayOptions(): ReplayRequest {
           shellArgs: ['--noprofile', '--norc'],
           fontFamily: 'DejaVu Sans Mono',
           fontSize: 14,
-          webGLRenderer: true,
+          webGLRenderer: renderer === 'webgl',
           webGLRendererMaxContexts: 1
         },
         plugins: [],
@@ -58,8 +72,8 @@ export function replayOptions(): ReplayRequest {
       evidence: {createEvidence: replayEvidence},
       pty: localPtyFiles,
       clock: {now: () => performance.now()},
-      visible: visiblePorts,
-      commands: {prepare: replayPtyCommands.prepare, resetProbe, recovery},
+      visible,
+      commands: {prepare: replayPtyCommands.prepare, resetProbe, recovery, exerciseLoss},
       soak: {...checkpointPassSteps, verify, assertFinalSentinel},
       launch: {launchApp: (options) => _electron.launch(options), createProfile: createIsolatedE2EEnvironment},
       fixture: {readFixture: () => readFile(new URL('fixtures/synthetic-v1/trace.bin', import.meta.url))}

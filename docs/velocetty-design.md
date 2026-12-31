@@ -81,7 +81,7 @@ The TS documents several constraints that directly influence this design:
 &nbsp; contexts), and Velocetty should prioritize visible panes and fall back
 to a
 
-&nbsp; Canvas renderer when needed.[^techspec]
+&nbsp; DOM renderer when needed.[^techspec]
 
 - The current plugin system is full-trust and decorates UI and behaviour via
 
@@ -1762,6 +1762,13 @@ User overrides:
 
 ## Rendering: WebGL only for visible panes
 
+Issue #320 supersedes the Canvas fallback in roadmap item 2.1.1. Scoped
+xterm.js 5.5 uses its built-in DOM renderer when WebGL detaches. The pool
+limit, retry cooldown (2.1.2) and allocation metrics (2.2.1) still apply.
+`lib/utils/webgl-renderer-pool.ts` coordinates shared slots and capacity waits
+across mounted terminal panes.
+
+
 
 
 The TS already documents WebGL context limits and the need to prioritize visible
@@ -1788,6 +1795,16 @@ A pane is “visible” if:
 
 ### WebGL context pool
 
+#### Addendum on passive retries, 2026-12-29
+
+An explicit request for a visible pane may evict the least recently used owner.
+A timed WebGL retry waits for a released slot, then rechecks capacity before
+attaching. It never evicts another pane. Hiding or closing the waiting pane
+cancels its wait. The shared coordination lives in
+`lib/utils/webgl-renderer-pool.ts`. The
+[developer guide](developers-guide.md#webgl-context-loss-recovery-practice)
+records the retry and diagnostic contract.
+
 
 
 Implement a renderer service in the frontend:
@@ -1806,7 +1823,7 @@ Implement a renderer service in the frontend:
 
 &nbsp;   eviction if necessary.
 
-&nbsp; \-Detaches WebGL addon when pane becomes hidden, falling back to Canvas.
+&nbsp; \-Detaches WebGL addon when pane becomes hidden, falling back to DOM.
 
 
 
@@ -1814,7 +1831,7 @@ Context loss recovery:
 
 
 
-- On context loss events, immediately detach WebGL addon and attach Canvas.
+- On context loss events, detach WebGL to restore DOM rendering.
 
 - Retry WebGL attach later when resources become available.
 
@@ -2315,7 +2332,7 @@ section, and
 
 - \[ ] 2.1. Implement `WebGLContextPool` and pane visibility detection.
 
-- \[ ] 2.2. Attach WebGL only to visible panes; fall back to Canvas when needed.
+- \[ ] 2.2. Attach WebGL only to visible panes; fall back to DOM when needed.
 
 - \[ ] 2.3. Add instrumentation for WebGL context usage and fallback rates.
 

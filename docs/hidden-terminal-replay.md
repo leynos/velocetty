@@ -82,7 +82,7 @@ terminal transcripts, keystrokes, or model responses are needed.
    come from different batches. Compare against timestamps immediately after
    the child's writes to distinguish a producer stall.
 
-The renderer chooses Canvas or WebGL in `Term.syncRendererForVisibility` in
+The renderer chooses DOM or WebGL in `Term.syncRendererForVisibility` in
 `lib/components/term.tsx`. Its active root, element bounds, and hit test cannot
 measure parser progress. [Electron's visibility guidance][2] also distinguishes
 a window's visibility from focus. Record the events on each target platform

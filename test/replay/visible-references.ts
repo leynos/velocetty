@@ -4,7 +4,8 @@
  * visible-pass adapters, keeping expected data separate from capture logic.
  */
 import original from './baseline.json';
-import pictures from './pictures-5.5.json';
+import webglPictures from './pictures-5.5.json';
+import domPictures from './pictures-dom.json';
 
 type Frame = Readonly<{id: string; picture: string; hiddenCursorPicture?: string}>;
 
@@ -23,6 +24,11 @@ export function composeBaseline(frames: readonly Frame[], label = '5.5') {
   });
 }
 
-/** Eager composition makes a missing bundled picture fail when this module is imported. */
-export const baseline = composeBaseline(pictures);
+/** Example: baselineFor('dom') pairs the original cells with DOM cursor images. */
+export function baselineFor(renderer: 'dom' | 'webgl') {
+  return composeBaseline(renderer === 'dom' ? domPictures : webglPictures, renderer);
+}
+
+/** Fail at import if a bundled WebGL picture is missing. */
+export const baseline = baselineFor('webgl');
 export {default as fixture} from './fixtures/synthetic-v1/manifest.json';

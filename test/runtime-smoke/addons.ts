@@ -11,6 +11,7 @@ import path from 'node:path';
 import type {Terminal} from '@xterm/xterm';
 import {_electron, type Page} from 'playwright';
 import {waitForFit} from '../replay/pty-fit';
+import {liveContexts} from '../replay/contexts';
 import {createIsolatedE2EEnvironment, waitForRendererReady} from '../e2e/electron-e2e-helpers';
 
 type Mounted = {
@@ -105,7 +106,13 @@ async function runSmoke(profile: Awaited<ReturnType<typeof createIsolatedE2EEnvi
     configDir: profile.velocettyConfigDir,
     fileName: 'config.json5',
     contents: JSON.stringify({
-      config: {shell: '/bin/bash', shellArgs: ['--noprofile', '--norc'], disableLigatures: false, webGLRenderer: false},
+      config: {
+        shell: '/bin/bash',
+        shellArgs: ['--noprofile', '--norc'],
+        disableLigatures: false,
+        webGLRenderer: true,
+        backgroundColor: 'rgba(0,0,0,0.6)'
+      },
       plugins: [],
       localPlugins: []
     })
@@ -123,7 +130,8 @@ async function runSmoke(profile: Awaited<ReturnType<typeof createIsolatedE2EEnvi
     const fitted = await mounted.evaluate(fitTerminalAndObserve);
     const registered = await mounted.evaluate(inspectRegisteredAddons);
     assertFittedTerminal(fitted, registered);
-    await page.locator('.xterm-text-layer').first().waitFor({state: 'visible'});
+    await page.locator('.xterm-rows').first().waitFor({state: 'visible'});
+    if ((await liveContexts(page)) !== 0) throw new Error('Transparent terminal retained a live WebGL context');
     const search = await mounted.evaluate(writeLinkAndSelectExample);
     assertSearchSelection(search);
     const geometry = {cols: search.cols, rows: search.rows};

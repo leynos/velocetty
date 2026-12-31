@@ -4,77 +4,10 @@
  * checking the wiring between the runner, pass and soak modules.
  */
 import {expect, test} from 'bun:test';
-import {readFile} from 'node:fs/promises';
-import type {ElectronApplication, Page} from 'playwright';
-import type {ReplayRequest} from '../replay/run';
 import {runReplay} from '../replay/run';
 import type {Pass, SoakSession as Session} from '../replay/replay-passes';
 import {runSoak} from '../replay/replay-soak';
-import type {replayEvidence} from '../replay/run-evidence';
-
-const uncalled = async () => {
-  throw new Error('Unexpected real adapter call');
-};
-type InjectedPorts = Pick<ReplayRequest['ports'], 'visible' | 'commands' | 'soak' | 'pty'>;
-
-function asTestDouble<T>(value: unknown): T {
-  // SAFETY: These fixtures expose only the ports exercised by each test; any omitted call fails immediately.
-  return value as T;
-}
-
-function fakeEvidence(): ReturnType<typeof replayEvidence> {
-  return {
-    prepare: async () => '',
-    checkpoint: async () => {},
-    sample: async () => {},
-    visualEnvironment: async () => {},
-    startSoak: async () => {},
-    soak: async () => {},
-    visibleReport: async () => {},
-    failure: async () => {}
-  };
-}
-
-function replayTestRequest(ports: InjectedPorts, events: string[]): ReplayRequest {
-  const page = asTestDouble<Page>({});
-  const app = asTestDouble<ElectronApplication>({
-    firstWindow: async () => page,
-    close: async () => {
-      events.push('app-close');
-    }
-  });
-  const profile = {
-    env: {},
-    tempHome: 'fake-home',
-    velocettyConfigDir: 'fake-config',
-    hyperConfigDir: 'fake-hyper',
-    seedFile: async () => 'fake-config/config.json5',
-    cleanup: async () => {
-      events.push('profile-cleanup');
-    }
-  };
-  return {
-    launch: {seed: '{}', executablePath: 'unused', entry: 'unused', locale: 'C', fontConfigPath: 'unused'},
-    config: {
-      pass: {kind: 'visible'},
-      dependencies: {xterm: 'test', nodePty: 'test', electronMksnapshot: 'test'},
-      destination: 'unused-evidence',
-      rendererUtilsPath: 'unused-renderer-utils',
-      soakDurationMs: 0
-    },
-    ports: {
-      launch: {createProfile: async () => profile, launchApp: async () => app},
-      fixture: {readFixture: () => readFile(new URL('../replay/fixtures/synthetic-v1/trace.bin', import.meta.url))},
-      clock: {now: () => 0},
-      pty: ports.pty,
-      visible: ports.visible,
-      commands: ports.commands,
-      soak: ports.soak,
-      evidence: {createEvidence: fakeEvidence}
-    },
-    observe: {visible: () => {}, recovery: () => {}}
-  };
-}
+import {uncalled, asTestDouble, replayTestRequest, unusedPorts} from '../testUtils/replay-request';
 
 function soakSamples(): Awaited<ReturnType<typeof import('../replay/replay-checkpoints').deliverAndRetainPass>> {
   return [
@@ -183,20 +116,7 @@ function soakEvidence(events: string[], retained: unknown[]): Pass['evidence'] {
 
 test('runReplay passes the injected visible, command and soak ports to its pass', async () => {
   const events: string[] = [];
-  const ports = {
-    visible: asTestDouble<ReplayRequest['ports']['visible']>({label: 'fake visible'}),
-    commands: {prepare: uncalled, resetProbe: uncalled, recovery: uncalled},
-    soak: {
-      deliverCheckpoint: uncalled,
-      readCheckpoint: uncalled,
-      readLocale: uncalled,
-      verifyCheckpointDelivery: uncalled,
-      paintAndMeasureCheckpoint: uncalled,
-      verify: uncalled,
-      assertFinalSentinel: uncalled
-    },
-    pty: asTestDouble<ReplayRequest['ports']['pty']>({})
-  } satisfies InjectedPorts;
+  const ports = unusedPorts();
   const request = replayTestRequest(ports, events);
 
   await runReplay(request, {
@@ -208,6 +128,7 @@ test('runReplay passes the injected visible, command and soak ports to its pass'
       events.push('visible-pass');
     },
     soak: uncalled,
+    loss: uncalled,
     recover: uncalled
   });
 

@@ -1096,20 +1096,32 @@ adapters, and `shouldNotifyReload` is tested as a table in
 
 ## Visible-only WebGL rendering practice
 
+Plug-ins that read renderer diagnostics should handle `WebGL` and `DOM`. The
+former `Canvas` fallback now reports `DOM`. A pane can switch backends during
+its lifetime. Avoid binding plug-ins to the presence of a canvas element. Use
+the terminal API to read the buffer.
+
 Roadmap item `2.1.1` introduces visible-only WebGL allocation. Follow these
 rules when changing terminal rendering behaviour:
 
 - Use the pane visibility model in `lib/utils/pane-visibility.ts`, which treats
   a pane as visible only when it is on the active tab, has non-zero bounds, and
   is not occluded.
-- Use `lib/utils/webgl-context-pool.ts` for WebGL allocation bookkeeping. Do
-  not add ad hoc per-component context counters.
+- Use `lib/utils/webgl-context-pool.ts` for WebGL capacity and LRU bookkeeping.
+  `lib/utils/webgl-renderer-pool.ts` owns the shared pool singleton, capacity
+  wait queue, and cross-pane slot transfers for `Term` instances.
+- `getWebGLContextPool()` reads the shared pool without changing it.
+  `reconfigureWebGLContextPool(maxContexts)` explicitly changes capacity and
+  wakes waiting panes. `WebGLRendererPoolCoordinator` owns the queue and
+  accepts an injected logger in tests. `acquireWebGLSlot(pool, uid, onEvicted)`
+  transfers the LRU slot for an explicit request. `releaseWebGLSlot(uid)` frees
+  an owned slot and cancels that pane's pending wait when it hides or closes.
 - Keep renderer switching in `lib/components/term.tsx` and continue reporting
   renderer changes through `Term.reportRenderer(...)` so diagnostics and About
   dialog reporting stay consistent.
 - Respect the `webGLRendererMaxContexts` config value (default `16`, positive
-  integer). Runtime changes require active terminals to restart before the new
-  pool size takes effect.
+  integer). A runtime change replaces the shared pool and resynchronizes active
+  terminals.
 
 ## WebGL context-loss recovery practice
 
@@ -1120,7 +1132,7 @@ rules when changing context-loss handling and renderer instrumentation:
 - Keep context-loss handling in `lib/components/term.tsx` wired through
   `onWebGLContextLoss`.
 - On context-loss or pool-eviction events, immediately detach the WebGL addon
-  and attach Canvas.
+  and let xterm restore its built-in DOM renderer.
 - Keep retry behaviour bounded via existing failure controls:
   `webglFailureCount`, `webglLastFailureAt`, `webglCooldownMs`,
   `webglFailureThreshold`, and `webglFailureDecayMs`.
@@ -1128,10 +1140,26 @@ rules when changing context-loss handling and renderer instrumentation:
   `scheduleDeterministicRendererRetry()` and preserve timer cleanup in
   `componentWillUnmount()` to avoid leaked retries.
 - Keep retry entry through visibility/pool coordination
-  (`syncRendererForVisibility` and `getWebGLContextPool(...)`) so retries occur
-  only when pane visibility and pool capacity allow a safe WebGL reattach.
+  (`syncRendererForVisibility` and explicit pool reconfiguration) so retries
+  occur only when pane visibility and pool capacity allow a safe WebGL reattach.
+- An explicit request can evict the least recently used pane. A timed retry
+  waits for a free slot and checks capacity again before attaching. Hiding or
+  closing a pane cancels its wait. The state-machine test in
+  `test/unit/term-webgl-retry.property.test.ts` covers early reveals, competing
+  requests and teardown with a controlled clock.
+- `waitForWebGLSlot({pool, uid, schedule})` in `webgl-renderer-pool.ts`
+  registers one callback per waiting pane. A real slot release wakes the
+  waiters, which recheck capacity on their next animation frame. An LRU
+  eviction transfers ownership directly and does not wake them. Pool
+  replacement wakes waiters after clearing the old allocations.
+- `decideWebGLRetry` and `WebGLRetryState` in `lib/utils/webgl-retry-state.ts`
+  retain recovery intent after the failure counter decays. `Term` owns the
+  cooldown clock and applies the decision to the browser renderer.
+- A new wait logs `webgl-retry-deferred` with the pane identifier and pool
+  occupancy. A release wake logs `webgl-retry-woken` with its reason. The About
+  dialog reports the cumulative deferred WebGL retry count for active panes.
 - Keep fallback instrumentation observable through:
-  `console.warn('WebGL context lost. Falling back to canvas-based rendering.')`
+  `console.warn('WebGL context lost. Falling back to DOM-based rendering.')`
   and renderer mode events from `Term.reportRenderer(...)` (`info renderer`,
   with optional `reason` values such as `context-loss`, `pool-evicted`, and
   `webgl-init-failed`), which feed renderer summaries in the About dialog.
@@ -1452,10 +1480,10 @@ For the 5.5 checkpoint, `rendererExternalRequireMap` in
 `build/esbuild/constants.ts` maps the scoped `@xterm/*` renderer externals to
 their installed entry points. In `bin/snapshot-modules.mjs`,
 `snapshotRuntimeModules` includes `@xterm/addon-unicode11`.
-`snapshotOptionalModules` lists the core and the Canvas, fit, image, search,
-web links and WebGL add-ons. The renderer imports `@xterm/addon-ligatures`
-separately. Keep legacy `xterm` and `xterm-addon-*` names out of the runtime
-dependencies, renderer aliases and snapshot lists. Run
+`snapshotOptionalModules` lists the core and the fit, image, search, web links
+and WebGL add-ons. The renderer imports `@xterm/addon-ligatures` separately.
+Keep legacy `xterm` and `xterm-addon-*` names out of the runtime dependencies,
+renderer aliases and snapshot lists. Run
 `bun test test/unit/xterm-package-family.test.ts` to check the package family
 and renderer aliases.
 
@@ -2025,7 +2053,7 @@ disposable profile to check Bash startup, PTY resize and shell exit.
 
 #### Scoped 5.5 add-ons
 
-`test/runtime-smoke/addons.ts` checks the application's 5.5 Canvas renderer. It
+`test/runtime-smoke/addons.ts` checks the application's 5.5 DOM renderer. It
 requires the built Electron entry `dist/app/e2e-entry.mjs`, the locked Electron
 binary, Python 3 and Xvfb on Linux. Prepare the entry and run the same check as
 the Linux fast lane.
@@ -2158,6 +2186,17 @@ absolute scratch evidence directory. The offline command uses `unshare` and
 )
 ```
 
+For the
+[scoped 5.5 fallback comparison](xterm-runtime-smoke.md#built-in-dom-fallback-on-scoped-55),
+choose `trace dom` or `trace webgl`. The `loss` pass requires `webgl` because
+it starts with a live WebGL context.
+
+```bash
+python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/dom" trace dom
+python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/webgl" trace webgl
+python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/loss" loss webgl
+```
+
 Run the manual recovery modes on a separate 640 × 480, 24-bit X display managed
 by IceWM so that minimization changes the actual window state.
 
@@ -2235,12 +2274,17 @@ qualification.
 
 The harness in `test/replay/` uses these contracts.
 
-- `visible-references.ts` uses `composeBaseline` to pair the original 5.3 cell
-  signatures from `baseline.json` with 5.5 picture hashes. Only the alternate
-  screen has a second accepted picture for a hidden cursor. When a reviewed 5.5
-  screenshot changes, update `test/replay/pictures-5.5.json` and leave the 5.3
+- `visible-references.ts` uses `baselineFor` to choose `pictures-dom.json` for
+  DOM and `pictures-5.5.json` for WebGL. Its `composeBaseline` pairs each
+  picture with the original 5.3 cell signature in `baseline.json`. Only the
+  alternate screen accepts a second picture for the hidden cursor. Update the
+  appropriate renderer file after reviewing a screenshot change and leave the
   cell signatures unchanged. Run
   `bun test test/unit/replay-visible-references.test.ts` to check the mapping.
+- `loss.ts` runs `exerciseLoss` to save fallback captures and cursor states
+  during real WebGL context loss and recovery.
+- `loss-verdict.ts` compares those captures and states with the expected DOM
+  fallback and WebGL recovery evidence.
 
 - `run.ts` supplies the fixture reader, disposable profile factory, clock,
   launcher and console observers at the command-line boundary. It also supplies

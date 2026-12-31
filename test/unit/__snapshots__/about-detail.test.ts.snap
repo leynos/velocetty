@@ -1,0 +1,15 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`About detail includes active deferred retries and stable diagnostic fields 1`] = `
+"Renderers: DOM (2), WebGL
+WebGL contexts: current 1, peak 2
+Deferred WebGL retries: 3
+Renderer fallbacks: total 1; reasons: context-loss
+Input latency: keydown->send no samples; send->write no samples
+Frame timing: avg n/ams, max 0.00ms, long frames 0 (> 16ms, n=0)
+PTY batching thresholds: 8ms / 4KB (4096 bytes); parity ok
+Plugins: none
+
+Created by Guillermo Rauch
+Copyright © 2022 Vercel, Inc."
+`;

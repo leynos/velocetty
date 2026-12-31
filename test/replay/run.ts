@@ -25,11 +25,16 @@ type MeasurementPorts = Readonly<{
   soak: import('./replay-passes').SoakPorts;
 }>;
 
-export type ReplaySelection = {kind: 'visible'} | {kind: 'soak'} | {kind: 'recovery'; mode: RecoveryMode};
+export type ReplaySelection =
+  | {kind: 'visible'}
+  | {kind: 'loss'}
+  | {kind: 'soak'}
+  | {kind: 'recovery'; mode: RecoveryMode};
 
 /** Example: selectPass('--soak') chooses a repeated run, never a recovery mode. */
-export function selectPass(mode?: RecoveryMode | '--soak'): ReplaySelection {
-  if (mode === undefined) return {kind: 'visible'};
+export function selectPass(mode?: RecoveryMode | '--soak' | 'trace' | 'loss'): ReplaySelection {
+  if (mode === undefined || mode === 'trace') return {kind: 'visible'};
+  if (mode === 'loss') return {kind: 'loss'};
   if (mode === '--soak') return {kind: 'soak'};
   return {kind: 'recovery', mode};
 }
@@ -37,6 +42,7 @@ export function selectPass(mode?: RecoveryMode | '--soak'): ReplaySelection {
 // Preserve the original CLI label in failure.json for existing evidence readers.
 function failureLabel(pass: ReplaySelection) {
   if (pass.kind === 'recovery') return pass.mode;
+  if (pass.kind === 'loss') return 'loss';
   return pass.kind === 'soak' ? '--soak' : undefined;
 }
 
@@ -95,7 +101,10 @@ export async function runReplay(options: ReplayRequest, passes = replayPasses) {
       ptyFiles: ports.pty
     };
     const {prepare} = ports.commands;
-    if (pass.kind === 'recovery') {
+    if (pass.kind === 'loss') {
+      const commands = {prepare, exerciseLoss: ports.commands.exerciseLoss};
+      await passes.loss({commands, page, home: profile.tempHome, ptyFiles: ports.pty, destination});
+    } else if (pass.kind === 'recovery') {
       const commands = {prepare, recovery: ports.commands.recovery};
       observe.recovery(await passes.recover({...surface, destination, commands}, pass.mode));
     } else {

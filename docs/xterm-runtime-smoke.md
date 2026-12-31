@@ -145,6 +145,8 @@ _Table 1. Observed timing ranges on Ibara in milliseconds._
 | Minimized  | 34.1–39.6                      | 8.3–13.8                      | 151.1–169.0                   |
 | Over pool  | 613.5–631.8                    | 587.8–606.0                   | 743.1–759.1                   |
 
+_Table 1. Observed delivery and restore timings by terminal mode._
+
 These two trials per mode describe this host. They cannot establish a
 regression threshold. The working-set sum across Electron processes ranged from
 922,756 to 977,140 KiB at the before and after samples. Peaks between samples
@@ -158,10 +160,10 @@ remains separate from these short automated comparisons.
 
 ## Scoped 5.5 checkpoint
 
-The application uses the scoped xterm.js 5.5 family. Canvas remains the
-fallback for pooled WebGL and Unicode 11 stays active. Plug-ins must import
-terminal types from `@xterm/xterm` and add-on types from `@xterm/addon-*`. See
-the [4.0.0 migration note](migration-xterm-5.5.md).
+The package checkpoint used scoped xterm.js 5.5 with Canvas as the fallback.
+The DOM checkpoint below replaces Canvas and retains Unicode 11. Plug-ins must
+import terminal types from `@xterm/xterm` and add-on types from
+`@xterm/addon-*`. See the [4.0.0 migration note](migration-xterm-5.5.md).
 
 On Linux, run `bun install --frozen-lockfile` and ensure the locked Electron
 binary, Python 3 and Xvfb are available. Prepare the Electron entry at
@@ -174,13 +176,13 @@ bun run test:e2e:runtime-smoke
 
 The Linux fast lane runs the second command after `bun run test:e2e:fast`. The
 script sets `RUN_E2E=1` and starts `test/runtime-smoke/addons.ts` under Xvfb
-with a 115-second bound. It disables WebGL for the Canvas check. It exercises
-fit, selection, search, link detection, ligature registration, Unicode 11 and
-sixel storage under the application policy. The pointer must appear over a URL
-and clear over plain text. The probe never opens the URL. It uses React
-internals to find the mounted terminal and the xterm add-on registry to check
-ligatures and image storage. It does not establish font shaping, link
-activation safety or image resource limits.
+with a 115-second bound. It requests WebGL with a transparent background and
+checks for DOM rows. It exercises fit, selection, search, link detection,
+ligature registration, Unicode 11 and sixel storage under the application
+policy. The pointer must appear over a URL and clear over plain text. The probe
+never opens the URL. It uses React internals to find the mounted terminal and
+the xterm add-on registry to check ligatures and image storage. It does not
+establish font shaping, link activation safety or image resource limits.
 
 On the separate 80 × 24 Canvas width probe, write `A`, select cyan with SGR 36,
 write U+0600, reset styling with SGR 0 and request the cursor with DSR 6. With
@@ -210,3 +212,97 @@ match the old images pixel for pixel within the smaller rectangle starting at
 cannot verify that edge. Only the alternate-screen checkpoint permits two
 pictures. They differ solely in the 16 by 20 pixel cursor rectangle. Both
 require the original cell signature.
+
+## Built-in DOM fallback on scoped 5.5
+
+After the package checkpoint, remove the Canvas add-on. Disposing WebGL
+restores xterm's built-in DOM renderer. Retain the context cap, terminal
+instance and parser across transitions. Transparent backgrounds use DOM. The
+add-on smoke requests transparent WebGL, checks for DOM rows and retains the
+sixel and ligature registration checks. It does not establish font shaping or
+screen reader compatibility.
+
+From the worktree root, create an expiring scratch task for the replay. Choose
+a new task name for each run. The example derives the sidecar from the main
+checkout, so it also works in a linked worktree.
+
+```bash
+(
+  set -e
+  common=$(git rev-parse --path-format=absolute --git-common-dir)
+  scratch="$(dirname "$common").scratch"
+  task=dom-fallback-01
+  git scratch create evidence "$task" --root "$scratch" --purpose "Check DOM fallback"
+  EVIDENCE="$scratch/evidence/$task"
+  : "${EVIDENCE:?Set EVIDENCE to the scratch task directory}"
+  test -f "$EVIDENCE/scratch.toml"
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/dom" trace dom
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/webgl" trace webgl
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/loss" loss webgl
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/hidden" hidden webgl
+  xvfb-run -a bun test/replay/run.ts "$EVIDENCE/pool" over-pool webgl
+)
+```
+
+On Linux Xvfb the original four parser signatures remained unchanged. The DOM
+renderer has its own pixel hashes. Two independent repeat launches reproduced
+them. SwiftShader retained the scoped 5.5 WebGL hashes. Three forced context
+losses preserved the selection, cursor and scrollback through DOM fallback and
+automatic WebGL retry. The hidden and over-pool probes recovered the final
+sentinel. Hardware GPU, accessibility and native host coverage remain separate
+qualification work.
+
+The revised replay driver crops the DOM screen to 165 by 66 pixels. Each
+checkpoint in three fresh launches matched the corresponding 167 by 68 image
+from the earlier driver at offset (1, 1). The comparison covers the interior
+and excludes the one-pixel border.
+
+### Fira Code shaping in the 5.5 package
+
+The ligature setting did **not** visibly join the tested operators on either
+renderer. Registration alone missed this limitation. To repeat the comparison,
+make Fira Code Regular 6.2 available to Fontconfig, then run these commands on
+Linux. A process-local `FONTCONFIG_FILE` can expose the font without changing
+desktop settings.
+
+```bash
+make build-fast
+fc-match 'Fira Code'
+env -u WAYLAND_DISPLAY xvfb-run -a -s '-screen 0 1920x1200x24' bun test/runtime-smoke/ligatures.ts
+```
+
+On 30 December 2026 the unpacked Electron 45.2.1 application at
+`fc07af5fac82905c52c98b1247a2eea97de4e5c3` ran under WSL2, Xvfb and
+SwiftShader. The SHA-256 of `resources/app.asar` was
+`f400840f4b670b46ec9a0d1d05157ad89202dd49c23e50643ec757fa67e14748`. Each launch
+used a fresh profile, Fira Code at 18 px and a hidden cursor. The probe checked
+the buffer for `=> != === -> >= ==` and `abcdef gggg`, verified live WebGL
+context counts and compared repeated screen captures. The plain row stayed
+identical across each pair.
+
+| Observed renderer | Changed pixels on toggling `disableLigatures` | Ligature add-on when enabled |
+| ----------------- | --------------------------------------------: | ---------------------------- |
+| DOM               | 24                                            | Loaded                       |
+| WebGL             | 0                                             | Disposed on attachment       |
+
+_Table 2. Fira Code operator changes in the packaged xterm.js 5.5 build._
+
+In each launch, switching the OpenType contextual alternates feature (`calt`)
+off and on in a separate Chromium text element changed 862 pixels. Chromium
+reported `FiraCode-Regular` for this control and the DOM terminal sample.
+Forcing `calt` off on the DOM operator spans changed **zero** pixels in either
+configuration. Forcing it on changed 893 pixels with ligatures enabled and 896
+with them disabled. The small toggle difference therefore does not demonstrate
+shaping. Chromium cannot identify the canvas glyph font through the same
+inspection. The WebGL comparison establishes only that the setting made no
+visible difference to this sample on a software renderer.
+
+The proposed follow-up for
+[issue 320](https://github.com/leynos/velocetty/issues/320) enables contextual
+alternates for joined DOM runs when requested, then repeats the pixel controls
+with selection and cursor checks. Before claiming parity on WebGL, verify a
+renderer-supported shaping path or agree on a documented DOM fallback for users
+requesting ligatures. Neither change to renderer policy is part of this
+measurement. It does not settle
+[issue 507](https://github.com/leynos/velocetty/issues/507), which concerns the
+Windows xterm.js 6 preview and Monaspace Xenon NF stylistic sets.
