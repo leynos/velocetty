@@ -1,20 +1,25 @@
-/** @file Terminal renderer component and xterm integration. */
+/**
+ * @file Wire scoped xterm to configuration props and terminal IPC.
+ * TermProps in typings/hyper.d.ts supply the terminal and add-on contracts.
+ * Visible panes use pooled WebGL with a Canvas fallback. Unicode 11, search,
+ * ligatures and image handling share the same terminal instance.
+ */
 import * as electron from 'electron';
 import React from 'react';
 
 import Color from 'color';
 import isEqual from 'lodash/isEqual';
-import {Terminal} from 'xterm';
-import type {ITerminalOptions, IDisposable} from 'xterm';
-import {CanvasAddon} from 'xterm-addon-canvas';
-import {FitAddon} from 'xterm-addon-fit';
-import {ImageAddon} from 'xterm-addon-image';
-import {LigaturesAddon} from 'xterm-addon-ligatures';
-import {SearchAddon} from 'xterm-addon-search';
-import type {ISearchDecorationOptions} from 'xterm-addon-search';
-import {Unicode11Addon} from 'xterm-addon-unicode11';
-import {WebLinksAddon} from 'xterm-addon-web-links';
-import {WebglAddon} from 'xterm-addon-webgl';
+import {Terminal} from '@xterm/xterm';
+import type {ITerminalOptions, IDisposable} from '@xterm/xterm';
+import {CanvasAddon} from '@xterm/addon-canvas';
+import {FitAddon} from '@xterm/addon-fit';
+import {ImageAddon} from '@xterm/addon-image';
+import {LigaturesAddon} from '@xterm/addon-ligatures';
+import {SearchAddon} from '@xterm/addon-search';
+import type {ISearchDecorationOptions} from '@xterm/addon-search';
+import {Unicode11Addon} from '@xterm/addon-unicode11';
+import {WebLinksAddon} from '@xterm/addon-web-links';
+import {WebglAddon} from '@xterm/addon-webgl';
 
 import {createRuntimeLatencyMetrics} from '../../app/utils/renderer-utils';
 import type {TermProps} from '../../typings/hyper';
@@ -43,7 +48,7 @@ import {WebGLContextPool} from '../utils/webgl-context-pool';
 import _SearchBox from './search-box';
 import * as styles from './term.module.css';
 
-import 'xterm/css/xterm.css';
+import '@xterm/xterm/css/xterm.css';
 
 const {shell} = electron;
 
@@ -671,7 +676,7 @@ export default class Term extends React.PureComponent<
   closeSearchBox = () => {
     this.props.onCloseSearch();
     // `clearDecorations()` clears the active decoration too. The published
-    // typings for xterm-addon-search 0.13 declare `clearActiveDecoration()`,
+    // legacy typings for xterm-addon-search 0.13 declare `clearActiveDecoration()`,
     // but the shipped runtime does not implement it, so calling it threw and
     // aborted the teardown before the search results were reset.
     this.searchAddon.clearDecorations();

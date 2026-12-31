@@ -1448,6 +1448,22 @@ The repository now bundles with esbuild by default:
 - `bun run build:hyper-app`: copy-only app artefact pipeline via esbuild
   support scripts
 
+For the 5.5 checkpoint, `rendererExternalRequireMap` in
+`build/esbuild/constants.ts` maps the scoped `@xterm/*` renderer externals to
+their installed entry points. In `bin/snapshot-modules.mjs`,
+`snapshotRuntimeModules` includes `@xterm/addon-unicode11`.
+`snapshotOptionalModules` lists the core and the Canvas, fit, image, search,
+web links and WebGL add-ons. The renderer imports `@xterm/addon-ligatures`
+separately. Keep legacy `xterm` and `xterm-addon-*` names out of the runtime
+dependencies, renderer aliases and snapshot lists. Run
+`bun test test/unit/xterm-package-family.test.ts` to check the package family
+and renderer aliases.
+
+Plug-ins must import terminal types from `@xterm/xterm` and add-on types from
+the matching `@xterm/addon-*` packages. See the
+[4.0.0 migration note](migration-xterm-5.5.md) and
+[ADR 018](adrs/adr-0018-scoped-xterm-55.md).
+
 ADR 002 still requires test-first discipline for any follow-on changes to
 bundler scripts, bundler configuration, or custom esbuild plugin logic.
 Contract suites must stay in place and green before changing default build
@@ -1756,6 +1772,15 @@ Type checking runs via `tsgo` and the shared `tsconfig.typecheck.json` project:
 `--preserveWatchOutput`, and `--project`; the `dev` and `build` scripts rely on
 those flags.
 
+### Terminal and plug-in contracts
+
+`make typecheck` compiles `test/unit/xterm-compile-contracts.test.ts` against
+the plug-in interface in `typings/hyper.d.ts`. The assertions require
+`TermProps` to expose the scoped `Terminal`, `FitAddon` and `SearchAddon`
+types, each nullable. Both font weights use `FontWeight`. The Windows PTY
+option accepts `IWindowsPty` or `undefined`. A runtime test alone cannot detect
+a change to these declarations.
+
 ### Local gates do not cover the whole build surface
 
 `make typecheck` and `make lint` both compile `tsconfig.typecheck.json`, which
@@ -1978,8 +2003,10 @@ tests set their own run counts and per-test timeouts.
 
 ### Runtime smoke harness
 
-Before changing xterm, prepare the locked Electron install, `xvfb-run` and a
-staged Linux application built for the pinned Electron ABI. Follow the
+Use the [scoped 5.5 add-on check](#scoped-55-add-ons) for the application. The
+standalone xterm.js 6 fixture is a separate manual check. Prepare the locked
+Electron install, `xvfb-run` and a staged Linux application built for the
+pinned Electron ABI. Follow the
 [xterm runtime smoke procedure](xterm-runtime-smoke.md) to install
 `@xterm/xterm@6.0.0` and `@xterm/addon-webgl@0.19.0` with `--ignore-scripts`
 inside `target/fixture` and build the bundle. Use a clean profile for each run.
@@ -1995,6 +2022,21 @@ disposable profile to check Bash startup, PTY resize and shell exit.
   timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
 )
 ```
+
+#### Scoped 5.5 add-ons
+
+`test/runtime-smoke/addons.ts` checks the application's 5.5 Canvas renderer. It
+requires the built Electron entry `dist/app/e2e-entry.mjs`, the locked Electron
+binary, Python 3 and Xvfb on Linux. Prepare the entry and run the same check as
+the Linux fast lane.
+
+```bash
+bun run test:e2e:prepare
+bun run test:e2e:runtime-smoke
+```
+
+See the [scoped add-on procedure](xterm-runtime-smoke.md#scoped-55-checkpoint)
+for the checks and their limits.
 
 #### Rapid PTY redraws
 
@@ -2193,6 +2235,13 @@ qualification.
 
 The harness in `test/replay/` uses these contracts.
 
+- `visible-references.ts` uses `composeBaseline` to pair the original 5.3 cell
+  signatures from `baseline.json` with 5.5 picture hashes. Only the alternate
+  screen has a second accepted picture for a hidden cursor. When a reviewed 5.5
+  screenshot changes, update `test/replay/pictures-5.5.json` and leave the 5.3
+  cell signatures unchanged. Run
+  `bun test test/unit/replay-visible-references.test.ts` to check the mapping.
+
 - `run.ts` supplies the fixture reader, disposable profile factory, clock,
   launcher and console observers at the command-line boundary. It also supplies
   the Fontconfig and renderer utility paths and the PTY file adapter. The
@@ -2235,6 +2284,11 @@ The harness in `test/replay/` uses these contracts.
 
 ### End-to-end (E2E) tests (layered strategy)
 
+Linux x64 CI runs `bun install --frozen-lockfile`. Keep `bun.lock` in sync with
+`package.json` in the same change. Before lint and unit tests, `make typecheck`
+checks the terminal and plug-in contracts described in
+[Type checking](#type-checking).
+
 The Linux fast lane includes the bounded real-PTY run from the
 [Electron replay baseline](baud-to-the-bone-baseline.md).
 
@@ -2244,6 +2298,8 @@ End-to-end tests are split into two lanes and require packaged binaries in
 Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
+- Run `bun run test:e2e:runtime-smoke` on Linux to exercise the
+  [scoped 5.5 add-ons](#scoped-55-add-ons).
 - Executes Bun-driven smoke checks in `test/e2e/`.
 - Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
   pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary

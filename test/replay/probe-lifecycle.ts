@@ -4,7 +4,7 @@
  * so measurements survive surface changes.
  */
 import {resetProbe} from './probe-commands';
-import type {Terminal} from 'xterm';
+import type {Terminal} from '@xterm/xterm';
 import type {Page} from 'playwright';
 import {installTerminalObserver} from '../testUtils/terminal-observer';
 import manifest from './fixtures/synthetic-v1/manifest.json';

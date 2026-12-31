@@ -1,5 +1,9 @@
-/** @file Shared configuration schema and runtime configuration type contracts. */
-import type {FontWeight} from 'xterm';
+/**
+ * @file Share configuration types between the app and renderer.
+ * Use the scoped terminal declaration for FontWeight so that preferences
+ * and the options passed to xterm accept the same values.
+ */
+import type {FontWeight} from '@xterm/xterm';
 import type {JsonValue} from './json';
 
 export const CURSOR_STYLE_CONFIG_KEY = 'cursorShape' as const;

@@ -4,7 +4,7 @@
  * display size. nodejs.yml retains the report even when the oracle fails.
  */
 import {maximumFrameReads} from '../replay/frames';
-import baseline from '../replay/baseline.json';
+import {baseline} from '../replay/visible-references';
 import {execFile} from 'node:child_process';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -60,7 +60,10 @@ replayTest(
     for (const [index, sample] of samples.entries()) {
       const reference = baseline[index];
       expect(sample.signature.cells).toBe(reference.signature.cells);
-      expect([reference.signature.picture, reference.hiddenCursorPicture]).toContain(sample.signature.picture);
+      expect([
+        reference.signature.picture,
+        'hiddenCursorPicture' in reference ? reference.hiddenCursorPicture : undefined
+      ]).toContain(sample.signature.picture);
       expect(sample.delayed).toBe(sample.attempts > 1);
     }
   },
