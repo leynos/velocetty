@@ -22,6 +22,8 @@ import {mock} from 'bun:test';
 
 import {resetInputSendTimestamps} from '@shared/constants/runtime-telemetry';
 
+import type {RendererClipboardServices} from '../../lib/components/clipboard-services-context';
+import {createWindowClipboardConsentLimiter} from '../../lib/utils/osc52';
 import {setupHappyDom} from './happy-dom';
 import {registerModuleMock} from './mock-module';
 import {registerPluginsModuleMocks} from './plugins-mock';
@@ -83,7 +85,7 @@ export type TermTestHarness = {
    * `T` defaults to the full class; suites that exercise a private or
    * partially arranged surface name the narrower shape they have set up.
    */
-  createTermInstance: <T = InstanceType<TermModule>>(uid: string) => T;
+  createTermInstance: <T = InstanceType<TermModule>>(uid: string, clipboardServices?: RendererClipboardServices) => T;
   transportMock: TransportMock;
 };
 
@@ -120,13 +122,21 @@ export const createTermTestHarness = async (cacheKey = 'term_harness', colorAlph
     Term.rendererTypes = {};
     resetInputSendTimestamps();
 
-    const createTermInstance = <T = InstanceType<TermModule>>(uid: string): T => {
+    const defaultClipboardServices: RendererClipboardServices = {
+      limiter: createWindowClipboardConsentLimiter(),
+      report: () => {}
+    };
+    const createTermInstance = <T = InstanceType<TermModule>>(
+      uid: string,
+      clipboardServices = defaultClipboardServices
+    ): T => {
       // The constructor accepts the partial prop set the tests actually read.
       return new Term({
         uid,
         ref_: mock(() => {}),
         cursorColor: '#ffffff',
-        borderColor: '#000000'
+        borderColor: '#000000',
+        clipboardServices
       });
     };
 

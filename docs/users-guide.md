@@ -307,6 +307,12 @@ terminal writes can prevent Velocetty from tracking progress. See the
 [4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
 instructions for plugin authors.
 
+## Remote clipboard access
+
+Set `config.osc52` to `"off"` (the default), `"write"` or `"ask"`. See
+[remote clipboard access](osc52.md) for write-only mode, per-query consent, and
+how to revoke access.
+
 ## Terminal rendering in 4.0.0
 
 The experimental xterm.js 6.0 checkpoint uses the built-in DOM renderer as the

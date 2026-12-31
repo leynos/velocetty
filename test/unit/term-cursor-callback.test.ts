@@ -20,6 +20,7 @@ function cursorSource() {
     rows: 24,
     buffer: {active},
     onTitleChange: ignore,
+    parser: {registerOscHandler: ignore},
     onResize: ignore,
     onData: ignore,
     onBell: ignore,

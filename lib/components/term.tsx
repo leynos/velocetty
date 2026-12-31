@@ -37,6 +37,7 @@ import {requestSearchClose} from '../command-dispatch/inbound/search-close';
 import terms from '../terms';
 import {transport} from '../transport';
 import {useTranslation} from '../hooks/use-translation';
+import {createTermClipboardHandler} from '../utils/term-clipboard-handler';
 import {copyText, readPastePayload} from '../utils/clipboard-routing';
 import {clock} from '../utils/clock';
 import {ObjectTypedKeys} from '../utils/object';
@@ -384,6 +385,39 @@ export default class Term extends React.PureComponent<
     );
   }
 
+  private setupClipboardHandler() {
+    const {props} = this;
+    if (!props.clipboardServices) {
+      // An unprovided pane must consume both operations without falling through.
+      this.disposableListeners.push(this.term.parser.registerOscHandler(52, () => true));
+      return;
+    }
+    const isActive = () =>
+      this.props.isTermActive && this.props.isActiveRootGroup && !this.props.isSettingsSurfaceActive;
+    const clipboard = createTermClipboardHandler({
+      uid: props.uid,
+      limiter: props.clipboardServices.limiter,
+      report: props.clipboardServices.report,
+      isActive,
+      getContainer: () => this.termWrapperRef,
+      timer: {
+        now: () => clock.now(),
+        schedule: (deny, delay) => {
+          const id = globalThis.setTimeout(deny, delay);
+          return () => globalThis.clearTimeout(id);
+        }
+      },
+      transport: {
+        getMode: (uid) => transport.invoke('clipboard.getSessionOsc52Mode', uid),
+        readText: () => transport.invoke('clipboard.readText'),
+        writeText: (text) => transport.invoke('clipboard.writeText', text),
+        // Keep private replies out of Redux action history and never target a fallback session.
+        sendReply: (uid, data) => transport.emit('data', {uid, data})
+      }
+    });
+    this.disposableListeners.push(clipboard.disposable, this.term.parser.registerOscHandler(52, clipboard.handler));
+  }
+
   private setupTerminalEventListeners() {
     const {props} = this;
 
@@ -395,6 +429,7 @@ export default class Term extends React.PureComponent<
     });
 
     this.setupDataHandler();
+    this.setupClipboardHandler();
 
     this.term.onBell(() => {
       this.ringBell();

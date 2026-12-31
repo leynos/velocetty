@@ -150,6 +150,15 @@ Follow-up hardening tracked in `docs/tracking-issues.md`:
   in `lib/transport/ipc-schemas.ts`. When adding a new `IpcCommands` entry, add
   a corresponding schema to the registry so responses are validated before
   reaching application code.
+- A restricted renderer bridge exposes narrow operations rather than the
+  complete profile configuration. For OSC 52, renderer code requests
+  `clipboard.getSessionOsc52Mode(uid)`, which returns only `'off'`, `'write'`,
+  or `'ask'`. The main process resolves the profile from the invoking window's
+  session registry and returns `'off'` when the session or profile is missing
+  or configuration cannot be resolved. Keep this lookup session-scoped; do not
+  widen it into arbitrary profile reads. Renderer plug-ins that rely on Node
+  integration or remote access must migrate to dedicated bridge commands when
+  renderer isolation is enabled; this is a breaking compatibility change.
 - Add or update transport adapter tests when changing invocation or
   subscription paths (for example, `test/unit/electron-ipc-transport.test.ts`).
   For component-level transport usage, mock
@@ -677,6 +686,72 @@ These modules are the seams a test drives directly rather than through the
 whole application. Their collaborators — module resolution, filesystem
 inspection, sinks, and applied state — differ, but each seam is small enough to
 exercise without Electron or a real clock.
+
+### OSC 52 remote clipboard
+
+`lib/index.tsx` creates one prompt limiter and diagnostic sink for the renderer
+window. It calls `createWindowClipboardConsentLimiter` in
+`lib/utils/osc52-limiter.ts` and uses `createClipboardDiagnostics` and
+`createClipboardDiagnosticLogger` from `lib/utils/osc52-diagnostics.ts`.
+`ClipboardServicesContext` supplies them to every pane. The main process uses
+`createSessionOsc52ModeHandler` and `resolveSessionOsc52Mode` in
+`app/utils/session-osc52-mode.ts` to look up the originating session's mode.
+`createTermClipboardHandler` composes the pane's purpose-shaped read-and-reply
+and write ports, prompt presenter, and OSC 52 protocol adapter from explicit
+UID, activity, container, transport, timer, limiter, and diagnostic inputs. It
+returns the parser handler and a disposable; `Term` only registers them and
+disposes them with the pane. The limiter owns both the pending-prompt lock and
+the cooldown. The presenter owns only the dialog lifetime.
+
+`app/utils/clipboard-telemetry.ts` exposes `createModeWarningSink`, a
+`SessionOsc52ModeReporter` for `window-unresolved`, `session-unresolved`,
+`profile-missing` and `plugin-config-failed`. Its `createClipboardSpan` tracks
+`clipboard.getSessionOsc52Mode`, `clipboard.readText` and
+`clipboard.writeText`. Failed calls retain only a fixed error class from
+`errorClassName` in `session-osc52-mode.ts`. Neither sink receives clipboard
+payloads, arbitrary exception names or messages.
+
+The renderer counts explicit denial (`prompt-refused`), timeout
+(`prompt-expired`) and presentation failure (`prompt-failed`) separately.
+Diagnostics sample the first occurrence and every hundredth occurrence.
+
+In `lib/utils/osc52-types.ts`, `ClipboardResult` pairs success with a value or
+failure with a `ClipboardFailure` reason. A `ClipboardPolicyOutcome` is either
+that reason or a grant. The protocol adapter reports a reply encoding rejection
+after attempting to encode the reply. It keeps that rejection separate from the
+policy outcome.
+
+The policy names clipboard disclosure as `replyWithApprovedClipboardText(...)`.
+Pass the originating session ID to the mode lookup and reply transport. Never
+route a reply through the currently selected session or the Redux action log.
+
+`shared/src/types/clipboard.ts` defines the typed IPC commands.
+`lib/utils/osc52-protocol.ts` validates bounded base64 and UTF-8.
+`lib/utils/osc52.ts` checks the live mode and pane lifetime across asynchronous
+operations. Its read-and-reply and write port groups give each operation only
+the capabilities it needs. `lib/utils/osc52-prompt.ts` accepts a cancellable
+timer. Use fake ports and a manual clock to check overlap, expiry, disposal and
+mode changes. In development, `includeDevToolsAction` in
+`lib/store/devtools-actions.ts` filters both `SESSION_ADD_DATA` and
+`SESSION_PTY_DATA` from the DevTools display. A display filter alone cannot
+protect history exports. After plug-in middleware and terminal delivery,
+`privateHistory` in the same module gives only the recorder the `historyAction`
+projection of terminal output, retaining action types and PTY activity fields.
+The live reducer receives the original action. During replay, reducers see the
+recorded projection. Output fragments and effect closures stay out of the
+recorded actions. Plug-ins that need terminal bytes should consume them in
+middleware. Diagnostics receive fixed reasons only. Keep text and exception
+data private.
+
+See the
+[design boundary for OSC 52](velocetty-design.md#osc-52-remote-clipboard) for
+the typed IPC, policy ports, and pane-scoped reply path.
+
+Run `bun test --isolate test/unit/osc52*.test.ts` for policy and parser tests.
+The deep Electron suite replaces clipboard handlers in its isolated app before
+the shell emits any requests. Run it on Linux under Xvfb to verify approval,
+denial and pending pane closure. See the
+[remote clipboard access guide](osc52.md).
 
 ### Plugin loading
 

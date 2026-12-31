@@ -14,6 +14,8 @@ import {OutputRegistry} from './utils/output-registry';
 import {OutputWriteDiagnostics} from './utils/output-write-diagnostics';
 import {TerminalOutput} from './utils/terminal-output';
 import {createTerminalOutputReporter} from './utils/output-reporter';
+import {createClipboardDiagnosticLogger} from './utils/osc52-diagnostics';
+import {createWindowClipboardConsentLimiter} from './utils/osc52';
 import {defaultRestoreScheduler} from './utils/terminal-output';
 import {createDocumentVisibilitySource} from './utils/output-visibility';
 import {createOutputVisibilityController} from './utils/output-visibility-controller';
@@ -23,6 +25,7 @@ import {
   type OutputDiagnosticsConfig
 } from './utils/restore-diagnostics';
 import {OutputRegistryContext} from './components/output-registry-context';
+import {ClipboardServicesContext} from './components/clipboard-services-context';
 import Mousetrap from 'mousetrap';
 import {createRoot} from 'react-dom/client';
 import {Provider} from 'react-redux';
@@ -82,6 +85,11 @@ const createOutputRegistry = (config: OutputDiagnosticsConfig) => {
 };
 
 const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
+  const clipboardDiagnostics = createClipboardDiagnosticLogger((...fields) => console.warn(...fields));
+  const clipboardServices = {
+    limiter: createWindowClipboardConsentLimiter(),
+    report: clipboardDiagnostics.report
+  };
   const writeDiagnostics = new OutputWriteDiagnostics({
     now: () => performance.now(),
     warn: (event) => console.warn('[terminal-output]', event)
@@ -139,9 +147,11 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
       root.render(
         <Provider store={store}>
           <OutputRegistryContext.Provider value={outputServices}>
-            <CommandDispatcherProvider bundle={bundle}>
-              <HyperContainer />
-            </CommandDispatcherProvider>
+            <ClipboardServicesContext.Provider value={clipboardServices}>
+              <CommandDispatcherProvider bundle={bundle}>
+                <HyperContainer />
+              </CommandDispatcherProvider>
+            </ClipboardServicesContext.Provider>
           </OutputRegistryContext.Provider>
         </Provider>
       );

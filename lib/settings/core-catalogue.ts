@@ -92,6 +92,7 @@ export const CORE_SETTINGS_CATALOGUE: readonly CoreCatalogueEntry[] = [
  * file; the settings tab offers an "Open config file" action for them.
  */
 export const EXCLUDED_CONFIG_KEYS = {
+  osc52: 'Remote clipboard access requires explicit opt-in in the configuration file',
   autoUpdatePlugins: 'boolean-or-duration union needs a bespoke control',
   bell: 'string-literal-or-false union needs a bespoke control',
   bellSound: 'nullable base64 payload; not a text field',

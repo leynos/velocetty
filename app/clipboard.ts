@@ -1,9 +1,12 @@
 /** @file Registers privileged clipboard commands used by the renderer. */
-import {clipboard, ipcMain as _ipcMain} from 'electron';
+import {app, BrowserWindow, clipboard, ipcMain as _ipcMain} from 'electron';
 import type {ClipboardItem} from 'electron';
 
 import type {IpcMainWithCommands} from '@shared/types/common';
 import {isString} from './utils/runtime-guards';
+import {createSessionOsc52ModeHandler} from './utils/session-osc52-mode';
+import {createModeWarningSink, createClipboardSpan} from './utils/clipboard-telemetry';
+import type {SessionOsc52ModePort} from './utils/session-osc52-mode';
 
 import {readClipboardFilePaths} from './utils/clipboard-paths';
 import type {ClipboardItemPort, ClipboardPort, ClipboardPayload} from './utils/clipboard-paths';
@@ -51,6 +54,13 @@ const clipboardPort: ClipboardPort = {
     )
 };
 
+const sessionOsc52ModePort: SessionOsc52ModePort<Electron.WebContents, BrowserWindow> = {
+  windowForSender: (sender) => BrowserWindow.fromWebContents(sender),
+  sessionForWindow: (window, uid) => window.sessions.get(uid),
+  profileNames: () => app.config.getConfig().profiles.map((profile) => profile.name),
+  decoratedOsc52Value: (profileName) => app.plugins.getDecoratedConfig(profileName).osc52
+};
+
 /**
  * Registers clipboard IPC handlers.
  *
@@ -62,7 +72,16 @@ const clipboardPort: ClipboardPort = {
  *   available to every renderer.
  */
 export const registerClipboardIpcHandlers = () => {
+  const reportSessionOsc52ModeFailure = createModeWarningSink((...fields) => console.warn(...fields));
+  const span = createClipboardSpan(
+    () => performance.now(),
+    (...fields) => console.debug(...fields)
+  );
+  const getSessionOsc52Mode = createSessionOsc52ModeHandler(sessionOsc52ModePort, reportSessionOsc52ModeFailure);
   ipcMain.handle('clipboard.readFilePaths', () => readClipboardFilePaths(clipboardPort));
-  ipcMain.handle('clipboard.readText', () => clipboard.readText());
-  ipcMain.handle('clipboard.writeText', (_event, text) => clipboard.writeText(text));
+  ipcMain.handle('clipboard.readText', () => span('clipboard.readText', () => clipboard.readText()));
+  ipcMain.handle('clipboard.writeText', (_event, text) => span('clipboard.writeText', () => clipboard.writeText(text)));
+  ipcMain.handle('clipboard.getSessionOsc52Mode', (event, uid) =>
+    span('clipboard.getSessionOsc52Mode', () => getSessionOsc52Mode(event.sender, uid))
+  );
 };

@@ -192,7 +192,7 @@ const readActiveTerminalBufferInPage = (resolvedLineLimit: number): string[] => 
     fail('renderer document is unavailable');
   }
   const termWrapper = requirePresent(
-    document.querySelector('.term_wrapper'),
+    document.querySelector('.term_active .term_wrapper') ?? document.querySelector('.term_wrapper'),
     'missing `.term_wrapper` element in renderer DOM'
   );
   const fiberKey = requirePresent(

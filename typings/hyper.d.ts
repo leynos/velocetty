@@ -371,6 +371,7 @@ export type SearchBoxProps = {
 import type {FitAddon} from '@xterm/addon-fit';
 import type {SearchAddon} from '@xterm/addon-search';
 export type TermProps = {
+  clipboardServices: null | import('../lib/components/clipboard-services-context').RendererClipboardServices;
   isSettingsSurfaceActive?: boolean;
   outputVisibilityController?: import('../lib/utils/output-visibility-controller').OutputVisibilityController;
   output?: import('../lib/utils/terminal-output').TerminalOutput;
