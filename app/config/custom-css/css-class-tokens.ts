@@ -25,6 +25,7 @@ export type LexState =
   | 'double-string'
   | 'double-escape'
   | 'url-pre'
+  | 'url-escape'
   | 'url';
 
 function isAsciiLetter(unit: CodeUnit): boolean {
@@ -136,6 +137,7 @@ function stepContainer(state: LexState, css: string, index: Offset, unit: CodeUn
   //@ verify
   //@ pure
   if (state === 'comment' || state === 'comment-star') return stepComment(state, unit);
+  if (state === 'url-escape') return 'url';
   if (state === 'url-pre' || state === 'url') return stepUrl(state, css, index, unit);
   return stepString(state, unit);
 }
@@ -154,6 +156,13 @@ function stepUrl(state: LexState, css: string, index: Offset, unit: CodeUnit): L
     if (isUrlPrefixUnit(css, index) || isWhitespace(unit)) return 'url-pre';
     if (isQuote(unit)) return stepNormal(css, index, unit);
   }
+  return stepUrlBody(unit);
+}
+
+function stepUrlBody(unit: CodeUnit): LexState {
+  //@ verify
+  //@ pure
+  if (unit === 92) return 'url-escape';
   return unit === 41 ? 'normal' : 'url';
 }
 

@@ -22,7 +22,7 @@ import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
 import {createRemoteCssBinding} from './plugin-css-composition';
-import type {PluginCssPorts} from './plugin-css-advice';
+import type {CssDecorationSnapshot, PluginCssPorts, RuntimeCssDecoration} from './plugin-css-advice';
 import {createPluginCssPorts, type PluginCssPortDependencies} from './plugin-css-ports';
 import {createPluginLoader} from './plugins-load';
 import {availableExtensions} from './plugins/extensions';
@@ -475,14 +475,37 @@ function acceptsDecoration(result: unknown, type: 'object' | 'function') {
   return Boolean(result) && (type === 'object' ? isObject(result) : isFunction(result));
 }
 
-function decorateEntity(base: any, key: string, type: 'object' | 'function') {
+type ConfigDecorationObserver = (name: string, before: CssDecorationSnapshot, after: CssDecorationSnapshot) => void;
+
+function cssDecorationSnapshot(config_: configOptions): CssDecorationSnapshot {
+  return {css: config_.css, termCSS: config_.termCSS};
+}
+
+function captureBeforeDecoration(
+  observer: ConfigDecorationObserver | undefined,
+  name: string | undefined,
+  config_: configOptions
+) {
+  if (!observer || !name) return;
+  const before = cssDecorationSnapshot(config_);
+  return (after: configOptions) => observer(name, before, cssDecorationSnapshot(after));
+}
+
+function decorateEntity(
+  base: any,
+  key: string,
+  type: 'object' | 'function',
+  observeConfigDecoration?: ConfigDecorationObserver
+) {
   let decorated = base;
   modules.forEach((plugin) => {
     if (plugin[key]) {
       let res: unknown;
+      const capture = captureBeforeDecoration(observeConfigDecoration, plugin._name, decorated);
       try {
         res = plugin[key](decorated);
       } catch (error) {
+        capture?.(decorated);
         notify('Plugin error!', `"${plugin._name}" when decorating ${key}`, {
           category: 'thrown',
           error,
@@ -500,14 +523,15 @@ function decorateEntity(base: any, key: string, type: 'object' | 'function') {
           operation: 'plugin-decoration'
         });
       }
+      capture?.(decorated);
     }
   });
 
   return decorated;
 }
 
-function decorateObject<T>(base: T, key: string): T {
-  return decorateEntity(base, key, 'object');
+function decorateObject<T>(base: T, key: string, observeConfigDecoration?: ConfigDecorationObserver): T {
+  return decorateEntity(base, key, 'object', observeConfigDecoration);
 }
 
 function decorateClass(base: any, key: string) {
@@ -562,6 +586,21 @@ export const getDecoratedConfig = (profile: string) => {
   );
   return config.htermConfigTranslate(fixedConfig);
 };
+
+/** Example: prepareRendererConfig('default') captures the same decoration it returns. */
+export function prepareRendererConfig(profile: string) {
+  const decorations: RuntimeCssDecoration[] = [];
+  let base: CssDecorationSnapshot | undefined;
+  const fixedConfig = config.decorateProfileConfig(profile, (baseConfig) => {
+    base = cssDecorationSnapshot(baseConfig);
+    return decorateObject(baseConfig, 'decorateConfig', (name, before, after) => {
+      decorations.push({name, before, after});
+    });
+  });
+  const prepared = config.htermConfigTranslate(fixedConfig);
+  if (!base) throw new Error('Renderer config preparation did not capture its profile');
+  return {config: prepared, observation: {profile, base, decorations}};
+}
 
 export const getDecoratedKeymaps = () => {
   const baseKeymaps = config.getKeymaps();

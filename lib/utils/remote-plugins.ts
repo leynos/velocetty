@@ -16,8 +16,10 @@ export type RemotePluginsModule = Pick<
   | 'getDecoratedKeymaps'
 >;
 
-type ElectronRemoteApi = Pick<typeof ElectronRemote, 'getCurrentWindow' | 'getGlobal' | 'require'>;
+type ElectronRemoteApi = Pick<typeof ElectronRemote, 'getCurrentWindow' | 'getGlobal' | 'require' | 'app'>;
 type RuntimeGlobalScope = Omit<typeof globalThis, 'window'> & {window?: Window};
+const isRemoteMethodCandidate = (candidate: unknown): candidate is Partial<RemotePluginsModule> =>
+  isObject(candidate) && !Array.isArray(candidate);
 
 const isElectronRemoteApi = (candidate: unknown): candidate is ElectronRemoteApi =>
   isObject(candidate) &&
@@ -44,20 +46,28 @@ export const getElectronRemoteApi = (): ElectronRemoteApi => {
   return remote;
 };
 
+/**
+ * Resolve the command owned by the running application, not a second module instance.
+ * Example: deliverProfile(getElectronRemoteApi(), 'work') returns the decorated work profile.
+ */
+export function deliverProfile(remote: ElectronRemoteApi, profile: string) {
+  const plugins = remote.app.plugins;
+  if (!isFunction(plugins.deliverRendererConfig)) throw new TypeError('Renderer delivery command unavailable');
+  return plugins.deliverRendererConfig(profile);
+}
+
+const hasMethods = (candidate: unknown, methods: readonly (keyof RemotePluginsModule)[]) =>
+  isRemoteMethodCandidate(candidate) && methods.every((method) => isFunction(candidate[method]));
+
 const isRemotePluginsModule = (candidate: unknown): candidate is RemotePluginsModule =>
-  isObject(candidate) &&
-  'getLoadedPluginVersions' in candidate &&
-  isFunction(candidate.getLoadedPluginVersions) &&
-  'getPaths' in candidate &&
-  isFunction(candidate.getPaths) &&
-  'getBasePaths' in candidate &&
-  isFunction(candidate.getBasePaths) &&
-  'getDeprecatedConfig' in candidate &&
-  isFunction(candidate.getDeprecatedConfig) &&
-  'getDecoratedConfig' in candidate &&
-  isFunction(candidate.getDecoratedConfig) &&
-  'getDecoratedKeymaps' in candidate &&
-  isFunction(candidate.getDecoratedKeymaps);
+  hasMethods(candidate, [
+    'getLoadedPluginVersions',
+    'getPaths',
+    'getBasePaths',
+    'getDeprecatedConfig',
+    'getDecoratedConfig',
+    'getDecoratedKeymaps'
+  ]);
 
 const getCandidatePluginModulePaths = (remote: ElectronRemoteApi): string[] => {
   const runtimeAppRoot = remote.getGlobal('__velocettyAppRoot');

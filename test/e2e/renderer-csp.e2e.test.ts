@@ -4,12 +4,13 @@
  * reach the same spawn tracker that checks the clean start-up path.
  * Usage: RUN_E2E=1 bun test test/e2e/renderer-csp.e2e.test.ts after an app build.
  */
+import path from 'node:path';
 import {spawn} from 'node:child_process';
 import electron from 'electron';
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
 
-import {observeSixelOutput, seedSixelShell} from './sixel-probe';
+import {observeSixelOutput, seedSixelShell, verifySixelOutput} from './sixel-probe';
 import {spawnConsoleProbe} from './spawn-console-probe';
 import {detectSpawnCspViolations} from './csp-violation-detection';
 import {cleanupSpawnedProcess, waitForSpawnLaunch, waitForStability} from './spawn-lifecycle';
@@ -96,7 +97,7 @@ e2eTest(
         try {
           await waitForRendererReady(page, timeoutMs);
           // observeSixelOutput reads the painted frame without modifying renderer internals.
-          await observeSixelOutput(app, page);
+          await verifySixelOutput(page, () => observeSixelOutput(app, page));
           expect(monitor.criticalErrors).toEqual([]);
         } finally {
           monitor.stop();
@@ -109,4 +110,62 @@ e2eTest(
     }
   },
   timeoutMs
+);
+
+const deliveryPlugin = `
+let calls = 0;
+let windowOpened = false;
+exports.onApp = () => {
+  const {Notification} = require('electron');
+  // Plug-in refresh calls onApp again after the first delivery.
+  globalThis.cssWarnings ??= [];
+  Notification.prototype.show = function () {
+    if (this.title.startsWith('Plugin warning:')) globalThis.cssWarnings.push(this.title + ' ' + this.body);
+  };
+};
+exports.onWindow = () => { windowOpened = true; };
+exports.decorateConfig = config => {
+  // The first call after onWindow is inspection. Only delivery adds the hook.
+  if (!windowOpened || ++calls === 1) return config;
+  return {...config, css: config.css + '.tab_tab {color:red}'};
+};
+`;
+
+e2eTest(
+  'renderer delivery reports the local plug-in once when inspection was clean',
+  async () => {
+    const profile = await createIsolatedE2EEnvironment();
+    try {
+      const configDir = profile.velocettyConfigDir;
+      const name = 'delivery-theme';
+      await profile.seedFile({
+        configDir,
+        fileName: 'config.json5',
+        contents: JSON.stringify({config: {}, plugins: [], localPlugins: [name]})
+      });
+      await profile.seedFile({
+        configDir: path.join(configDir, 'plugins', 'local', name),
+        fileName: 'index.js',
+        contents: deliveryPlugin
+      });
+      const app = await _electron.launch({
+        executablePath: String(electron),
+        args: ['--no-sandbox', path.resolve('dist/app/e2e-entry.mjs')],
+        env: {...profile.env, RUN_E2E: '1'}
+      });
+      try {
+        const page = await app.firstWindow({timeout: timeoutMs});
+        await waitForRendererReady(page, timeoutMs);
+        const warnings = await app.evaluate(() => globalThis.cssWarnings);
+        expect(warnings).toEqual([
+          expect.stringContaining('Plugin warning: delivery-theme Retired CSS selectors: .tab_tab.')
+        ]);
+      } finally {
+        await app.close();
+      }
+    } finally {
+      await profile.cleanup();
+    }
+  },
+  100_000
 );

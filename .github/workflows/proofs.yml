@@ -4,6 +4,8 @@ on:
     paths:
       - 'shared/src/settings/**'
       - 'app/config/keybindings-policy.ts'
+      - 'app/config/custom-css/css-class-tokens.ts'
+      - 'lib/command-dispatch/policy/invocation-machine.ts'
       - 'test/proofs/**'
       - '**/*.dfy'
       - '**/*.dfy.gen'

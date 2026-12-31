@@ -18,19 +18,34 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
     async () => {
       const profile = await createIsolatedE2EEnvironment();
       try {
-        const expectedColors = {...fallbackColors(), black: '#123456'};
+        const colors = {...fallbackColors(), black: '#123456'};
+        const profiles = [
+          {name: 'default', config: {}},
+          {name: 'work', config: {fontSize: 26}}
+        ];
         const configDir = path.join(profile.velocettyConfigDir, 'plugins/local/theme');
         await profile.seedFile({configDir, fileName: 'package.json', contents: '{"version":"1.0.0"}'});
         await profile.seedFile({
           configDir,
           fileName: 'index.js',
-          contents: "exports.decorateConfig = config => ({...config, colors: {}, css: config.css + '.tabs_nav{}'});"
+          contents: `exports.decorateConfig = config => {
+            if (config.fontSize !== 26) return {...config, colors: {}, css: config.css + '.tabs_nav{}'};
+            if (process.env.TEST_DECORATOR === 'mutate') {
+              config.css += '.header_headerRounded{}';
+              throw new Error('mutated');
+            }
+            if (process.env.TEST_DECORATOR === 'throw') throw new Error('failed');
+            if (process.env.TEST_DECORATOR === 'invalid') return null;
+            return {...config, css: config.css + '.header_header{}'};
+          };`
         });
-        await profile.seedFile({
-          configDir: profile.velocettyConfigDir,
-          fileName: 'config.json5',
-          contents: JSON.stringify({config: {css, colors: expectedColors}, plugins: [], localPlugins: ['theme']})
-        });
+        const save = (fontSize: number) =>
+          profile.seedFile({
+            configDir: profile.velocettyConfigDir,
+            fileName: 'config.json5',
+            contents: JSON.stringify({config: {css, colors, fontSize, profiles}, plugins: [], localPlugins: ['theme']})
+          });
+        await save(14);
         await copyFile('test/e2e/css-warning-entry.mjs', 'dist/app/css-warning-entry.mjs');
         const binary = await Bun.file('node_modules/electron/path.txt').text();
         const app = await _electron.launch({
@@ -45,24 +60,49 @@ for (const css of ['.tab_tab {color:red}', '.term_term {color:red}']) {
             if (selector !== '.fullScreen')
               await page.locator(selector).first().waitFor({state: 'attached', timeout: 5000});
           }
+          // Changing the font proves that the watcher delivered the same CSS a second time.
+          const measured = (size: number) =>
+            page.waitForFunction(
+              (value) => document.querySelector<HTMLElement>('.xterm-char-measure-element')?.style.fontSize === value,
+              size + 'px',
+              {timeout: 8000}
+            );
+          await measured(14);
+          const before = await app.evaluate(() => globalThis.cssWarnings);
+          expect(before).toHaveLength(css.startsWith('.tab_tab') ? 1 : 0);
+          await save(18);
+          await measured(18);
           const warnings = await app.evaluate(() => globalThis.cssWarnings);
-          expect(warnings).toHaveLength(css.startsWith('.tab_tab') ? 1 : 0);
+          expect(warnings).toEqual(before);
           if (warnings.length > 0) expect(warnings[0]).toContain('.tab_tab');
           const result = await app.evaluate(({app}) => {
-            const {css, colors} = app.plugins.getDecoratedConfig('default');
-            return {
-              css,
-              colors,
-              hooks: app.plugins.getDeprecatedConfig().theme?.retiredHooks,
-              notices: globalThis.pluginWarnings
-            };
+            const config = app.plugins.getDecoratedConfig('default');
+            return {colors: config.colors, css: config.css, notices: globalThis.pluginWarnings};
           });
-          expect(result).toEqual({
-            css: css + '.tabs_nav{}',
-            colors: expect.objectContaining(expectedColors),
-            hooks: ['tabs_nav'],
-            notices: [expect.stringContaining('Retired CSS selectors: .tabs_nav.')]
-          });
+          expect(result.colors).toMatchObject(colors);
+          expect(result.css).toBe(css + '.tabs_nav{}');
+          expect(result.notices).toEqual([
+            expect.stringContaining('Retired CSS selectors: .header_header, .tabs_nav.')
+          ]);
+          const deliver = (name: string, mode = '') =>
+            app.evaluate(
+              ({app}, {name, mode}) => {
+                process.env.TEST_DECORATOR = mode;
+                const config = app.plugins.deliverRendererConfig(name);
+                return [config.css, app.plugins.getDeprecatedConfig().theme?.retiredHooks];
+              },
+              {name, mode}
+            );
+          const both = ['header_header', 'tabs_nav'];
+          expect(await deliver('default')).toEqual([css + '.tabs_nav{}', both]);
+          for (const mode of ['throw', 'invalid']) {
+            expect(await deliver('work')).toEqual([css + '.header_header{}', both]);
+            expect(await deliver('work', mode)).toEqual([css, ['tabs_nav']]);
+          }
+          expect(await deliver('work', 'mutate')).toEqual([
+            css + '.header_headerRounded{}',
+            ['header_headerRounded', 'tabs_nav']
+          ]);
         } finally {
           await app.close();
         }

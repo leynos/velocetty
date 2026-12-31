@@ -19,7 +19,7 @@ test('one CSP precedes all styles, linked resources and scripts', () => {
   });
   expect(directives).toHaveLength(4);
   expect(Object.fromEntries(directives)).toEqual({
-    'script-src': ["'self'"],
+    'script-src': ["'self'", "'wasm-unsafe-eval'"],
     'object-src': ["'none'"],
     'base-uri': ["'none'"],
     'form-action': ["'none'"]

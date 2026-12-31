@@ -260,9 +260,10 @@ editor.
 Every change the tab makes is a targeted edit: your comments, ordering,
 quoting, and line endings elsewhere in the file are preserved.
 
-The renderer blocks inline scripts, native form submissions, inline `on*` event
-handlers and `javascript:` URLs. Custom CSS remains available. If a plug-in
-stops responding, see the [plug-in migration guide](migration-renderer-csp.md).
+The renderer blocks inline scripts, inline `on*` event handlers, `javascript:`
+URLs, `<object>` embeds, base URL overrides and native form submissions. Custom
+CSS remains available. If a plug-in stops responding, see the
+[plug-in migration guide](migration-renderer-csp.md).
 
 ### Custom CSS
 
@@ -293,6 +294,13 @@ plug-in changes.
 | Terminal layout | Use `.term_fit`, `.term_term`, `.term_active` or `.term_wrapper`. |
 | Notification    | No supported replacement.                                         |
 | Application     | Use `&` for the root. Writing `#hyper` repeats the scope.         |
+
+### Inline sixel images
+
+With `imageSupport` enabled (the default), programs can display sixel images in
+the terminal. The renderer’s Content Security Policy allows the image decoder
+to compile WebAssembly. That permission applies throughout the document.
+JavaScript string evaluation remains blocked.
 
 ### When your config file has a problem
 

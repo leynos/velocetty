@@ -516,31 +516,31 @@ retired selector cannot repeat an unchanged legacy warning. The configuration
 and plug-in adapters call `renderCustomCssAdvisory` and deliver notifications.
 The `custom-css-advisory-reporter` tests check messages and suppression.
 
-`app/plugin-css-composition.ts` creates one inspection service. The remote
-module exports its reader directly. Startup binds that same reader to IPC and
-the window commands. A pending snapshot rejects a premature query. An early
-window triggers inspection before creation. After initialization, the lifecycle
-in `app/plugin-css-lifecycle.ts` starts regular inspection and restores the
-normal window factory. With ports from `app/plugin-css-ports.ts`, the command in
-`app/plugin-css-advice.ts` applies decorators in load order to a fresh copy of
-each profile at start-up and on configuration or plug-in reload. A plug-in
-warning covers newly introduced names absent from the undecorated profile. The
-inspector matches trimmed fragments once each, ignoring comments. A closing
-brace ends a fragment. A semicolon or opening brace also ends an at-rule
-header, so adding a layer before an unchanged selector does not transfer
-ownership. Replacing a red rule with a blue one or appending a duplicate counts
-as a new contribution. This is a lexical comparison. Whitespace runs outside
-literals collapse to one space. Layout around braces, commas and semicolons and
-around declaration colons is ignored. Descendant combinators and quoted
-whitespace remain significant. The scanner still ignores tokens inside strings
-and comments. The reporter combines names across profiles before notifying. The
-`getDeprecatedConfig` query reads the snapshot without running decorators or
-sending notifications. Startup supplies the clock, logger and reporter to
-`createPluginCssReaders` in `app/plugin-css-composition.ts`. It registers the
-same reader with IPC and the remote module's single-use binding. Before the
-first inspection, a read throws `PluginCssPendingError` and an IPC invocation
-rejects. A failed remote read leaves loaded modules available. The renderer
-warns without exception details and retries on the next plug-in reload.
+Startup supplies the clock, logger and reporter to `createPluginCssReaders` in
+`app/plugin-css-composition.ts`. IPC, the window commands and the remote
+module's single-use binding share one reader. Before the first inspection, a
+read throws `PluginCssPendingError` and an IPC invocation rejects. A failed
+remote read leaves the loaded modules available. The renderer warns without
+exception details and retries on the next plug-in reload.
+
+Opening a window during `onApp` triggers inspection before creation.
+`app/plugin-css-lifecycle.ts` then restores the window factory. In
+`app/plugin-css-advice.ts`, `PluginCssPorts.getProfileConfigs()` replaces
+`getConfigs()`. The adapter in `app/plugin-css-ports.ts` pairs deduplicated
+profile names with raw configurations. At startup and reload, decorators run in
+load order on fresh copies. `introducedHooks(before, after)` in
+`retired-style-hooks.ts` finds new hooks. Runtime warnings exclude hooks in the
+base CSS. The inspector matches trimmed fragments once each, ignoring comments.
+A closing brace ends a fragment. A semicolon or opening brace also ends an
+at-rule header, so adding a layer before an unchanged selector does not
+transfer ownership. Replacing a red rule with a blue one or appending a
+duplicate counts as a new contribution. This is a lexical comparison.
+Whitespace runs outside literals collapse to one space. Layout around braces,
+commas, semicolons and declaration colons is ignored. Descendant combinators
+and quoted whitespace remain significant. The scanner still ignores tokens
+inside strings and comments. The reporter combines names across profiles before
+notifying. The `getDeprecatedConfig` query reads the snapshot without running
+decorators or sending notifications.
 
 `PluginCssReaderResult` distinguishes a pending read from a ready snapshot on
 both sides of the bridge. The IPC payload remains the ready findings map.
@@ -550,12 +550,38 @@ subscriptions and metrics so the inspection can run without instrumentation.
 Each completed inspection emits a debug record with the trigger and duration in
 milliseconds. The process totals count inspections, failed decorators and
 retired hooks per plug-in. Repeated failures increment the counter again.
-Records omit names, CSS and exception text.
+Renderer delivery records use the same clock and keep separate cumulative
+totals for calls, failed reports and retired hooks in successful snapshots.
+Both records omit names, CSS and exception text.
 
 Window hooks can enable CSS after initial inspection. The window command
 refreshes findings after `onWindowClass` and `onWindow`, including the
-`onWindow` call on each successful plug-in reload. Reads of decorated
-configuration cannot change the snapshot or send CSS warnings.
+`onWindow` call on each successful plug-in reload.
+
+At startup, `app/start.ts` passes `plugins.prepareRendererConfig` and a
+diagnostic sink to `createRendererConfigCommand` in
+`app/plugin-css-composition.ts`. It calls `bindRendererConfigObserver` once and
+exposes the command on `app.plugins`. In `lib/utils/config.ts`, the renderer
+supplies its window profile on each delivery and removes both configuration and
+plug-in listeners on disposal. A second bind throws. Calling
+`deliverRendererConfig` first throws `Renderer config observer is not bound`.
+
+In `lib/utils/config-subscription.ts`, `subscribeToConfig(ipc, listener)` binds
+`config change` and `plugins change` and returns a disposer for both listeners.
+In `lib/utils/remote-plugins.ts`, `deliverProfile(remote, profile)` calls
+`app.plugins.deliverRendererConfig` and throws if the command is unavailable. In
+`lib/bootstrap/renderer-bootstrap.ts`, `initializeRendererConfig` needs
+`deliverRendererConfig` and `subscribe`. Each delivery supersedes pending bell
+audio. Disposal invalidates outstanding reads and ignores queued callbacks.
+
+For each profile, `deliverRendererConfig` calls `reportRuntimeDecorations` in
+`app/plugin-css-advice.ts` through the bound observer. It compares CSS before
+and after each decorator without rerunning stateful plug-ins. Delivered hook
+findings override inspection until redelivery, profile removal or plug-in
+unload. Legacy classes still reflect inspection. Warnings rearm when no profile
+reports the hook. Cached reads and configuration queries leave findings intact
+and send no warnings. Reporter failure produces a bounded diagnostic without
+interrupting delivery.
 
 `IpcCommands` in `shared/src/types/common.ts` and the schema in
 `lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list
@@ -2103,10 +2129,13 @@ a timeout names the marker that never arrived. Existing markers include
 `command-executed <command>`.
 
 The renderer Content Security Policy in `app/index.html` sets
-`script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'`.
-Keep the initialization timer in `lib/index.tsx`. Avoid inline scripts, inline
-`on*` handlers and `javascript:` URLs. Base HTML, terminal rendering, custom
-CSS and plug-ins still rely on inline styles. The parsed HTML contract in
+`script-src 'self' 'wasm-unsafe-eval'`, `object-src 'none'`, `base-uri 'none'`
+and `form-action 'none'`. The sixel decoder needs WebAssembly compilation. The
+keyword applies to WebAssembly throughout the document and does not enable
+JavaScript string evaluation. Keep `'unsafe-eval'` disabled. Keep the
+initialization timer in `lib/index.tsx`. Avoid inline scripts, inline `on*`
+handlers and `javascript:` URLs. Base HTML, terminal rendering, custom CSS and
+plug-ins still rely on inline styles. The parsed HTML contract in
 `test/unit/renderer-csp-contract.test.ts` checks the policy and its position.
 
 `test/e2e/renderer-csp.e2e.test.ts` checks start-up and sixel rendering. Run
@@ -2127,6 +2156,12 @@ blocks in a screenshot of the terminal. On Linux and macOS, `seedSixelShell`
 also configures a temporary Bun shell. Pressing Enter must produce blue and
 yellow blocks through the PTY. Windows checks the renderer route alone because
 ConPTY can consume device control strings.
+
+`verifySixelOutput` in `test/e2e/sixel-probe.ts` runs the paint step, then
+checks `page.pageErrors()`. Any renderer error fails the probe, even when a
+retry paints the expected tiles. The regression in
+`test/unit/sixel-tile.test.ts` injects a decoder error during a successful
+paint to exercise that case.
 
 `hasSixelTile` in `test/e2e/sixel-tile.ts` reads the screenshot bytes without
 modifying them or inspecting terminal internals. Each route requires a frame
@@ -2378,18 +2413,21 @@ to the default for any missing key. When adding new labels:
    (`test/unit/search-box-css-modules.test.tsx`) to ensure the label is
    rendered and attached correctly in the SearchBox component.
 
-### Preserving legacy plugin-targeted class names
+### Supported styling hooks
 
-When migrating styled-jsx blocks to CSS Modules, class names that external
-plugins or user custom CSS may target must remain attached to the same
-elements. Apply both the CSS Module token and the legacy string:
+Keep each selector in `SUPPORTED_STYLE_HOOKS` on its documented element
+alongside the CSS Module class. For example:
 
 ```tsx
 <div className={`${styles.termFit} term_fit`}>
 ```
 
-Document intentionally retired legacy class names in the migration ExecPlan
-under `Decision log`.
+Record retired names in `RETIRED_STYLE_HOOKS` in
+`app/config/custom-css/retired-style-hooks.ts` and update the
+[migration guide](migration-custom-css.md). The migration decision log alone
+cannot drive warnings. Follow
+[ADR 012](adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md) and run
+the registry and packaged selector tests after changing a hook.
 
 ### Label-threading with translation wrappers
 
@@ -2556,10 +2594,12 @@ file has two artefacts:
 
 `.github/workflows/proofs.yml` runs on a pull request only when a path it
 covers changes: `shared/src/settings/**`, `app/config/keybindings-policy.ts`,
-`test/proofs/**`, any `*.dfy` or `*.dfy.gen`, `LemmaScript-files.txt`, the
-`Makefile`, `bin/prove.sh`, `bin/generate-dafny.mjs`,
-`scripts/check-proof-freshness.mjs`, the LemmaScript patch, `package.json`,
-`bun.lock`, or the workflow itself. It can also be dispatched by hand.
+`app/config/custom-css/css-class-tokens.ts`,
+`lib/command-dispatch/policy/invocation-machine.ts`, `test/proofs/**`, any
+`*.dfy` or `*.dfy.gen`, `LemmaScript-files.txt`, the `Makefile`, `bin/prove.sh`,
+`bin/generate-dafny.mjs`, `scripts/check-proof-freshness.mjs`, the LemmaScript
+patch, `package.json`, `bun.lock`, or the workflow itself. It can also be
+dispatched by hand.
 
 The job pins `DAFNY_VERSION: 4.11.0` and caches `~/.dotnet/tools` under that
 version. On a cache miss it installs Dafny with `dotnet tool install`, then

@@ -16,7 +16,12 @@ import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
 import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
-import {registerPluginCssReader, createPluginCssReaders, windowCssCommands} from './plugin-css-composition';
+import {
+  registerPluginCssReader,
+  createPluginCssReaders,
+  createRendererConfigCommand,
+  windowCssCommands
+} from './plugin-css-composition';
 import {initializePluginCssBeforeFirstWindow} from './plugin-css-lifecycle';
 import notify from './notify';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
@@ -58,13 +63,25 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
-const {advice: pluginCssAdvice, read: readPluginCss} = createPluginCssReaders({
+const {
+  advice: pluginCssAdvice,
+  read: readPluginCss,
+  reportRuntimeDecorations
+} = createPluginCssReaders({
   reporter: createCustomCssAdvisoryReporter(),
   now: () => performance.now(),
   record: (record) => console.debug('[plugin-css] inspection', record)
 });
 plugins.bindPluginCssReader(readPluginCss);
 const inspectPluginCss = () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify));
+const delivery = createRendererConfigCommand(plugins.prepareRendererConfig, (details) => {
+  console.warn('[plugin-css]', details);
+});
+delivery.bindRendererConfigObserver((preparation) => {
+  reportRuntimeDecorations(plugins.pluginCssPorts(notify), preparation, (record) => {
+    console.debug('[plugin-css] delivery', record);
+  });
+});
 registerPluginCssReader(ipcMain, readPluginCss);
 
 /** The one log adapter for the settings service, so every bounded line reaches the same sink. */
@@ -72,7 +89,11 @@ const logSettingsLine = (message: string): void => console.error(message);
 
 // expose to plugins
 app.config = config;
-app.plugins = {...plugins, ...windowCssCommands(plugins, inspectPluginCss, readPluginCss)};
+app.plugins = {
+  ...plugins,
+  ...windowCssCommands(plugins, inspectPluginCss, readPluginCss),
+  deliverRendererConfig: delivery.deliverRendererConfig
+};
 app.getWindows = () => new Set(windowSet); // return a clone
 
 // function to retrieve the last focused window in windowSet;

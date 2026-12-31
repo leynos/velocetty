@@ -343,8 +343,7 @@ export default class Term extends React.PureComponent<
   private initializeTerminal() {
     const {props} = this;
 
-    // The parent element for the terminal is attached and removed manually so
-    // that we can preserve it across mounts and unmounts of the component
+    // Preserve the terminal parent across remounts. Its literal classes belong to SUPPORTED_STYLE_HOOKS.
     this.termRef = props.term?.element?.parentElement ?? document.createElement('div');
     this.termRef.className = `${styles.termFit} term_fit term_term`;
 
@@ -1276,12 +1275,14 @@ export default class Term extends React.PureComponent<
   }
 
   render() {
+    // SUPPORTED_STYLE_HOOKS keeps the sizing and active selectors stable for custom CSS.
     return (
       <div
         className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
         onMouseUp={this.onMouseUp}
       >
         {this.props.customChildrenBefore}
+        {/* SUPPORTED_STYLE_HOOKS also exposes this wrapper to custom CSS. */}
         <div ref={this.onTermWrapperRef} className={`${styles.termFit} ${styles.termWrapper} term_fit term_wrapper`} />
         {this.props.customChildren}
         {this.props.search ? (

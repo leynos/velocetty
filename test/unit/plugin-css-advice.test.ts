@@ -47,7 +47,7 @@ function fixture(modules: CssPlugin[]) {
   const pluginChanges: Array<() => void> = [];
   const advice = createPluginCssLifecycle(createPluginCssAdvice(createCustomCssAdvisoryReporter()));
   const ports: PluginCssPorts = {
-    getConfigs: () => [base],
+    getProfileConfigs: () => [{name: 'default', config: base}],
     getModules: () => modules,
     deprecatedClasses: ({css}) => (css.includes('.x-screen') ? ['x-screen'] : []),
     ...pluginCssNotifications((title, body) => notices.push([title, body])),
@@ -115,7 +115,13 @@ test('profiles chain decorators in order and merge findings once without inherit
   const {base, ports, advice, notices, reloadPlugins} = fixture(modules);
   const ordinary = {...base, fontSize: 12};
   const large = {...base, fontSize: 20};
-  advice.start({...ports, getConfigs: () => [ordinary, large]});
+  advice.start({
+    ...ports,
+    getProfileConfigs: () => [
+      {name: 'default', config: ordinary},
+      {name: 'other', config: large}
+    ]
+  });
   const expected = {
     first: {css: ['x-screen'], retiredHooks: ['tabs_nav']},
     second: {css: [], retiredHooks: ['tab_tab']}

@@ -37,6 +37,8 @@ type StoreLike = {
 
 type ConfigModuleLike = {
   getConfig: () => configOptions;
+  /** Decorate once and publish advice for the configuration being dispatched. */
+  deliverRendererConfig: () => configOptions;
   subscribe: (listener: () => void) => undefined | (() => void);
 };
 
@@ -492,14 +494,15 @@ export const initializeRendererConfig = ({
   config,
   getBase64FileData,
   store
-}: Pick<RendererBootstrapDependencies, 'actions' | 'config' | 'getBase64FileData'> & {
-  store: StoreLike;
+}: Pick<RendererBootstrapDependencies, 'config' | 'getBase64FileData'> & {
+  actions: Pick<BootstrapActionModules, 'loadConfig' | 'reloadConfig'>;
+  store: Pick<StoreLike, 'getState'> & {dispatch(action: ReturnType<BootstrapActionModules['loadConfig']>): void};
 }): (() => void) => {
   let activeBellSoundRequest = 0;
   let disposed = false;
 
   const fetchFileData = (configData: configOptions) => {
-    const requestId = ++activeBellSoundRequest;
+    const requestId = activeBellSoundRequest;
     const configInfo: configOptions = {...configData, bellSound: null};
     if (!isBellSoundEnabled(configInfo)) {
       store.dispatch(actions.reloadConfig(configInfo));
@@ -509,10 +512,7 @@ export const initializeRendererConfig = ({
     void getBase64FileData(configInfo.bellSoundURL)
       .catch(() => null)
       .then((base64FileData) => {
-        if (disposed || requestId !== activeBellSoundRequest) {
-          return;
-        }
-        if (config.getConfig().bellSoundURL !== configInfo.bellSoundURL) {
+        if (requestId !== activeBellSoundRequest) {
           return;
         }
 
@@ -523,13 +523,18 @@ export const initializeRendererConfig = ({
       });
   };
 
-  store.dispatch(actions.loadConfig(config.getConfig()));
-  fetchFileData(config.getConfig());
+  const initialConfig = config.deliverRendererConfig();
+  store.dispatch(actions.loadConfig(initialConfig));
+  fetchFileData(initialConfig);
 
   const unsubscribe =
     config.subscribe(() => {
+      if (disposed) return;
+      // Every delivery supersedes pending audio, including a switch to silence.
+      activeBellSoundRequest += 1;
       const currentUi = store.getState().ui;
-      const nextConfig = config.getConfig();
+      // A subscription delivers a new decoration, even when the cached CSS is unchanged.
+      const nextConfig = config.deliverRendererConfig();
       const configInfo: configOptions = {...nextConfig, bellSound: currentUi.bellSound};
       if (!isBellSoundEnabled(nextConfig)) {
         configInfo.bellSound = null;
