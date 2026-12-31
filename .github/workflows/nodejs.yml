@@ -416,6 +416,9 @@ jobs:
           # Secondary: test appimagetool works (print version)
           /tmp/appimagetool --version || { echo "appimagetool is not functional"; exit 1; }
           sudo mv /tmp/appimagetool /usr/local/bin/appimagetool
+      - name: Setup uv for the lint tools
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+
       - name: Install the YAML lint tools
         uses: leynos/shared-actions/.github/actions/install-yaml-lint@e4193921e37f79a246609f55f0c8eff17a81c23f
 
