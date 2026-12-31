@@ -101,6 +101,11 @@ files will contain `<style jsx>` tags.
 
 ## Decision log
 
+- On 26 December 2026,
+  [ADR 012](../adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md)
+  ratified the retirement of 53 former Hyper classes. This supersedes the
+  earlier promise to preserve all classes. Four terminal hooks remain stable.
+
 - Decision: Use CSS custom properties for all dynamic theme values in Pattern B
   migration (searchBox, tabs, new-tab). Rationale: Preserves pseudo-class access
   (`:hover`, `:focus`) and keeps styles in CSS rather than inline styles.
@@ -128,6 +133,11 @@ files will contain `<style jsx>` tags.
 6. Roadmap item 1.4.17 marked as complete.
 
 ### Retrospective
+
+On 28 December 2026 the compatibility review identified 53 retired names.
+[ADR 012](../adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md)
+records the supported hooks and migration policy. The packaged selector test
+checks the emitted classes against `SUPPORTED_STYLE_HOOKS`.
 
 - The migration pattern worked well: static styles to modules, dynamic values
   to CSS custom properties, platform conditionals to modifier classes.

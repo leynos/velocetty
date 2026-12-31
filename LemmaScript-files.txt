@@ -3,3 +3,4 @@ app/config/keybindings-policy.ts 30
 lib/command-dispatch/policy/invocation-machine.ts 30
 shared/src/settings/search.ts
 shared/src/settings/field-state.ts
+app/config/custom-css/css-class-tokens.ts 30

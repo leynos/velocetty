@@ -189,6 +189,11 @@ export interface TypedEmitter<Events> {
 
 type OptionalPromise<T> = T | Promise<T>;
 
+export type PluginCssFindings = Record<string, {css: string[]; retiredHooks?: string[]}>;
+
+/** IPC transports the ready payload directly and rejects a pending query. */
+export type PluginCssReaderResult<T = PluginCssFindings> = {kind: 'pending'} | {kind: 'ready'; findings: T};
+
 /** IPC command signatures available over Electron invoke handlers. */
 export type IpcCommands = SettingsIpcCommands & {
   'child_process.exec': (command: string, options: ExecOptions) => {stdout: string | Buffer; stderr: string | Buffer};
@@ -203,7 +208,8 @@ export type IpcCommands = SettingsIpcCommands & {
   getLoadedPluginVersions: () => {name: string; version: string}[];
   getPaths: () => {plugins: string[]; localPlugins: string[]};
   getBasePaths: () => {path: string; localPath: string};
-  getDeprecatedConfig: () => Record<string, {css: string[]}>;
+  /** @throws PluginCssPendingError before first inspection. IPC callers receive a rejected invocation. */
+  getDeprecatedConfig: () => PluginCssFindings;
   getDecoratedConfig: (profile: string) => configOptions;
   getDecoratedKeymaps: () => Record<string, string[]>;
   getRuntimePluginCommands: () => CommandDefinition[];

@@ -272,6 +272,28 @@ than whitespace, even a comment. Restarting repeats the warning. Move the rules
 to `css` and clear all `termCSS` values. Adding one back triggers a new
 warning, even in the same run.
 
+Custom CSS is scoped to `#hyper`. Use `.fullScreen`, `.term_fit`, `.term_term`,
+`.term_active` and `.term_wrapper`. Upstream xterm owns the `.xterm*` classes.
+Other generated names may change. Warnings list up to five retired names
+alphabetically and recur when findings change. They leave CSS intact. Compare
+the stylesheet with the
+[full list of retired classes](migration-custom-css.md#all-retired-class-names).
+Escaped names may go undetected. Check for matches in declaration values
+before removing selectors from global or profile CSS. Update affected plug-ins
+or contact their authors. See the
+[4.0.0 CSS migration guide](migration-custom-css.md) for replacements and
+plug-in changes.
+
+| Retired group   | Migration                                                         |
+| --------------- | ----------------------------------------------------------------- |
+| Header          | No supported replacement yet.                                     |
+| Tab             | No supported replacement yet.                                     |
+| Tab strip       | No supported replacement yet.                                     |
+| Split pane      | No layout or divider hook. Style terminal contents only.          |
+| Terminal layout | Use `.term_fit`, `.term_term`, `.term_active` or `.term_wrapper`. |
+| Notification    | No supported replacement.                                         |
+| Application     | Use `&` for the root. Writing `#hyper` repeats the scope.         |
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the

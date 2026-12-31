@@ -17,11 +17,13 @@ import type {IpcMainWithCommands} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 
 import * as config from './config';
-import {describeError} from './utils/error-code';
-import {createPluginSettingsPersistence, type PluginRuntimeOptions} from './runtime/plugin-settings-persistence';
+import {createPluginSettingsPersistence} from './runtime/plugin-settings-persistence';
 import {isFunction, isObject} from './utils/runtime-guards';
 import {plugs} from './config/paths';
 import notify from './notify';
+import {createRemoteCssBinding} from './plugin-css-composition';
+import type {PluginCssPorts} from './plugin-css-advice';
+import {createPluginCssPorts, type PluginCssPortDependencies} from './plugin-css-ports';
 import {createPluginLoader} from './plugins-load';
 import {availableExtensions} from './plugins/extensions';
 import {install} from './plugins/install';
@@ -469,8 +471,10 @@ export const onWindow = (win: BrowserWindow) => {
   });
 };
 
-// decorates the base entity by calling plugin[key]
-// for all the available plugins
+function acceptsDecoration(result: unknown, type: 'object' | 'function') {
+  return Boolean(result) && (type === 'object' ? isObject(result) : isFunction(result));
+}
+
 function decorateEntity(base: any, key: string, type: 'object' | 'function') {
   let decorated = base;
   modules.forEach((plugin) => {
@@ -486,8 +490,7 @@ function decorateEntity(base: any, key: string, type: 'object' | 'function') {
         });
         return;
       }
-      const matchesExpectedType = type === 'object' ? isObject(res) : isFunction(res);
-      if (res && matchesExpectedType) {
+      if (acceptsDecoration(res, type)) {
         decorated = res;
       } else {
         // The user-facing text names the plugin and hook; the log records only
@@ -511,33 +514,21 @@ function decorateClass(base: any, key: string) {
   return decorateEntity(base, key, 'function');
 }
 
-export const getDeprecatedConfig = () => {
-  const deprecated: Record<string, {css: string[]}> = {};
-  const baseConfig = config.getConfig();
-  modules.forEach((plugin) => {
-    if (!plugin.decorateConfig) {
-      return;
-    }
-    // We need to clone config in case of plugin modifies config directly.
-    let configTmp: configOptions;
-    try {
-      configTmp = plugin.decorateConfig(structuredClone(baseConfig));
-    } catch (error) {
-      notify('Plugin error!', `"${plugin._name}" has encountered an error. Check Developer Tools for details.`, {
-        category: 'thrown',
-        error,
-        operation: 'plugin-decoration'
-      });
-      return;
-    }
-    const pluginCSSDeprecated = config.getDeprecatedCSS(configTmp);
-    if (pluginCSSDeprecated.length === 0) {
-      return;
-    }
-    deprecated[plugin._name] = {css: pluginCSSDeprecated};
+/** Example: pluginCssPorts(notify) supplies raw merged profiles and the latest module list. */
+export function pluginCssPorts(notifyUser: PluginCssPortDependencies['notify']): PluginCssPorts {
+  return createPluginCssPorts({
+    config,
+    getModules: () => modules,
+    notify: notifyUser,
+    onPluginChange: subscribe
   });
-  return deprecated;
-};
+}
+
+/**
+ * Electron remote requires this module by path, so its query must be a stable named export.
+ * Example: startup binds the IPC reader once before any renderer loads the module.
+ */
+export const {bind: bindPluginCssReader, read: getDeprecatedConfig} = createRemoteCssBinding();
 
 export const decorateMenu = (tpl: MenuItemConstructorOptions[]) => {
   return decorateObject(tpl, 'decorateMenu');
@@ -617,7 +608,6 @@ ipcMain.handle('child_process.execFile', (_event, file, args, options) => {
 ipcMain.handle('getLoadedPluginVersions', () => getLoadedPluginVersions());
 ipcMain.handle('getPaths', () => getPaths());
 ipcMain.handle('getBasePaths', () => getBasePaths());
-ipcMain.handle('getDeprecatedConfig', () => getDeprecatedConfig());
 ipcMain.handle('getDecoratedConfig', (_e, profile) => getDecoratedConfig(profile));
 ipcMain.handle('getDecoratedKeymaps', () => getDecoratedKeymaps());
 ipcMain.handle('getRuntimePluginCommands', () => getRuntimePluginCommands());

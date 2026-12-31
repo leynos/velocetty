@@ -7,12 +7,14 @@
  * runs the production `decorateProfileConfig` entry point over the
  * composition root's own adapters.
  */
+import {createCustomCssAdvisoryReporter} from '../../app/config/custom-css/advisory-reporter';
 import {expect, mock, test} from 'bun:test';
-
-import {readFile} from 'node:fs/promises';
 
 import type {ColorMap, configOptions, parsedConfig} from '@shared/types/config';
 
+import {createPluginCssAdvice, type CssPlugin} from '../../app/plugin-css-advice';
+import {createPluginCssLifecycle} from '../../app/plugin-css-lifecycle';
+import {createPluginCssPorts} from '../../app/plugin-css-ports';
 import {fallbackColors} from '../../app/utils/colours';
 import {createWatchHarness, makeParsedConfig} from '../testUtils/config-watch-harness';
 
@@ -42,16 +44,6 @@ const removingColour =
 
 /** Identity decoration, for cases about the palette layering alone. */
 const keepingConfig = (baseConfig: configOptions): configOptions => baseConfig;
-
-/**
- * Reads the plugin integration that calls the composition root.
- *
- * `app/plugins.ts` cannot be imported here: loading it patches `Module._load`
- * for the whole test process and constructs the plugin store. Its call site is
- * still the part that can silently bypass the palette copy, so the contract is
- * pinned against the source instead.
- */
-const readPluginsSource = () => readFile(new URL('../../app/plugins.ts', import.meta.url), 'utf8');
 
 test.serial('decoration completes the imported palette from the last-resort colours', async () => {
   const harness = await createWatchHarness();
@@ -135,14 +127,47 @@ test.serial('a decorator that edits a nested setting in place cannot change the 
   }
 });
 
-test('the plugin integration takes its palette from the composition root', async () => {
-  const pluginsSource = await readPluginsSource();
+test.serial('production CSS ports inspect raw profiles before runtime palette completion', async () => {
+  const harness = await createWatchHarness();
+  try {
+    harness.setConfig(configWithPalette({black: '#123456'}));
+    harness.configModule.setup();
 
-  // `getDecoratedConfig` is the caller that supplies the plugin decorator. If
-  // it read the profile and decorated that directly, the copied palette would
-  // be bypassed and the tests above would still pass.
-  expect(pluginsSource).toContain('config.decorateProfileConfig(profile,');
-  expect(pluginsSource).toContain("decorateObject(baseConfig, 'decorateConfig')");
-  expect(pluginsSource).not.toContain('config.fixConfigDefaults');
-  expect(pluginsSource).not.toContain('config.getProfileConfig');
+    const observedRed: Array<string | undefined> = [];
+    const loadedPlugin: CssPlugin = {
+      _name: 'palette-aware',
+      decorateConfig(baseConfig) {
+        const red = baseConfig.colors.red ?? undefined;
+        observedRed.push(red);
+        return {
+          ...baseConfig,
+          css: `${baseConfig.css}${red === undefined ? '.tab_tab{}' : '.ordinary{}'}`
+        };
+      }
+    };
+    const notices: Array<[string, string]> = [];
+    const advice = createPluginCssLifecycle(createPluginCssAdvice(createCustomCssAdvisoryReporter()));
+    const ports = createPluginCssPorts({
+      config: harness.configModule,
+      getModules: () => [loadedPlugin],
+      notify: (title, body) => notices.push([title, body]),
+      onPluginChange: () => {}
+    });
+
+    const [rawProfile] = ports.getConfigs();
+    expect(rawProfile.colors.red).toBeUndefined();
+
+    advice.start(ports);
+
+    expect(observedRed).toEqual([undefined]);
+    expect(notices).toEqual([
+      [
+        'Plugin warning: palette-aware',
+        'Retired CSS selectors: .tab_tab. See https://github.com/leynos/velocetty/blob/main/docs/users-guide.md#custom-css.'
+      ]
+    ]);
+    expect(advice.read()).toEqual({kind: 'ready', findings: {'palette-aware': {css: [], retiredHooks: ['tab_tab']}}});
+  } finally {
+    mock.restore();
+  }
 });
