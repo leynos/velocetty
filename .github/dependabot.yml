@@ -1,6 +1,6 @@
 version: 2
 updates:
-# Root package.json uses a bun.lock, so the bun ecosystem manages it.
+  # Root package.json uses a bun.lock, so the bun ecosystem manages it.
   - package-ecosystem: bun
     directory: "/"
     groups:
