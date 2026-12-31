@@ -15,14 +15,22 @@ import type {ElectronApplication} from 'playwright';
 
 import {
   createIsolatedE2EEnvironment,
-  extractRendererErrorMessage,
-  isNonCriticalRendererError,
   nowMs,
   resolveLaunchConfig,
   startRendererConsoleMonitor,
   waitForRendererReady,
   withTimeout
 } from './electron-e2e-helpers';
+
+import {createSpawnOutputTracker, setupSpawnOutputHandlers} from './spawn-output';
+import {
+  cleanupSpawnedProcess,
+  sandboxArgs,
+  waitForSpawnLaunch,
+  waitForStability,
+  waitForOptionalLaunchMarker
+} from './spawn-lifecycle';
+import {buildPackagedTimeoutDiagnostics, buildDevelopmentTimeoutDiagnostics} from './spawn-diagnostics';
 
 const shouldRunE2E = process.env.RUN_E2E === '1';
 const isCiEnvironment = process.env.CI === 'true';
@@ -39,10 +47,11 @@ const closeTimeoutMs = 5000;
 const spawnStabilityTimeoutMs = 1000;
 const macCiFallbackStabilityTimeoutMs = 5000;
 const e2eTimeoutHeadroomMs = 1500;
-const developmentAppLaunchArgs =
-  process.platform === 'linux' && (process.env.CI === 'true' || process.env.ELECTRON_DISABLE_SANDBOX === '1')
-    ? ['node_modules/electron/cli.js', '--no-sandbox', '--disable-setuid-sandbox', 'dist/app/e2e-entry.mjs']
-    : ['node_modules/electron/cli.js', 'dist/app/e2e-entry.mjs'];
+const developmentAppLaunchArgs = [
+  'node_modules/electron/cli.js',
+  ...sandboxArgs(process.platform, process.env),
+  'dist/app/e2e-entry.mjs'
+];
 const shouldCapture = process.env.E2E_CAPTURE === '1';
 const debugE2E = process.env.E2E_DEBUG === '1';
 const driverOverride = process.env.E2E_DRIVER;
@@ -105,127 +114,6 @@ const assertTargetHasNoUnresolvedSharedRuntimeImports = async () => {
   throwIfUnresolvedImportsFound(unresolvedImports);
 };
 
-const createSpawnOutputTracker = () => {
-  let spawnOutput = '';
-  let outputWatchers: Array<{matcher: RegExp; resolve: () => void}> = [];
-
-  const notifyOutputWatchers = () => {
-    outputWatchers.forEach((watcher) => {
-      if (watcher.matcher.test(spawnOutput)) {
-        watcher.resolve();
-      }
-    });
-  };
-
-  const appendOutputChunk = (chunk: string) => {
-    spawnOutput += chunk;
-    notifyOutputWatchers();
-  };
-
-  const waitForSpawnOutput = async (matcher: RegExp, timeoutMs: number) =>
-    await withTimeout(
-      new Promise<void>((resolve) => {
-        if (matcher.test(spawnOutput)) {
-          resolve();
-          return;
-        }
-        const watcher = {
-          matcher,
-          resolve: () => {
-            outputWatchers = outputWatchers.filter((entry) => entry !== watcher);
-            resolve();
-          }
-        };
-        outputWatchers.push(watcher);
-      }),
-      timeoutMs
-    );
-
-  const extractCriticalRendererErrors = () =>
-    spawnOutput
-      .split('\n')
-      .filter((line) => line.includes('[e2e][renderer-error]') && line.trim().length > 0)
-      .map((line) => extractRendererErrorMessage(line))
-      .filter((message) => !isNonCriticalRendererError(message));
-
-  return {
-    appendOutputChunk,
-    extractCriticalRendererErrors,
-    getOutput: () => spawnOutput,
-    waitForSpawnOutput
-  };
-};
-
-const setupSpawnOutputHandlers = (
-  spawned: ReturnType<typeof spawn>,
-  outputTracker: ReturnType<typeof createSpawnOutputTracker>
-) => {
-  spawned.stdout?.on('data', (data) => {
-    const chunk = data.toString();
-    outputTracker.appendOutputChunk(chunk);
-    if (debugE2E) {
-      process.stdout.write(chunk);
-    }
-  });
-  spawned.stderr?.on('data', (data) => {
-    const chunk = data.toString();
-    outputTracker.appendOutputChunk(chunk);
-    if (debugE2E) {
-      process.stderr.write(chunk);
-    }
-  });
-};
-
-const waitForSpawnLaunch = async (spawned: ReturnType<typeof spawn>, timeoutMs: number) =>
-  await withTimeout(
-    new Promise<void>((resolve, reject) => {
-      if (spawned.pid) {
-        resolve();
-        return;
-      }
-      const onError = (error: Error) => {
-        spawned.off('spawn', onSpawn);
-        reject(error);
-      };
-      const onSpawn = () => {
-        spawned.off('error', onError);
-        resolve();
-      };
-      spawned.once('error', onError);
-      spawned.once('spawn', onSpawn);
-    }),
-    timeoutMs
-  );
-
-const waitForOptionalLaunchMarker = async (
-  spawned: ReturnType<typeof spawn>,
-  outputTracker: ReturnType<typeof createSpawnOutputTracker>,
-  log: (message: string) => void
-) => {
-  try {
-    await outputTracker.waitForSpawnOutput(/running in prod mode|electron will open/i, windowTimeoutMs);
-  } catch (error) {
-    if (spawned.exitCode != null) {
-      throw new Error(
-        `Electron exited before emitting launch markers. Exit code: ${spawned.exitCode}. Output:
-${outputTracker.getOutput()}`
-      );
-    }
-
-    const message = error instanceof Error ? error.message : String(error);
-    log(`Proceeding without launch marker output after ${windowTimeoutMs}ms (${message}).`);
-  }
-};
-
-const waitForStability = async (durationMs: number) =>
-  await withTimeout(
-    new Promise<void>((resolve) => {
-      setTimeout(() => resolve(), durationMs);
-    }),
-    // Add a small buffer so the outer timeout does not race the inner delay.
-    durationMs + 100
-  );
-
 const resolveMacCiFallbackStabilityMs = (testStartedAtMs: number) => {
   const elapsedMs = nowMs() - testStartedAtMs;
   const remainingBudgetMs = e2eTimeoutMs - elapsedMs - spawnStabilityTimeoutMs - e2eTimeoutHeadroomMs;
@@ -237,57 +125,6 @@ const resolveMacCiFallbackStabilityMs = (testStartedAtMs: number) => {
     fallbackStabilityMs: Math.min(macCiFallbackStabilityTimeoutMs, remainingBudgetMs),
     remainingBudgetMs
   };
-};
-
-interface DiagnosticContext {
-  spawned: ReturnType<typeof spawn> | null;
-  outputTracker: ReturnType<typeof createSpawnOutputTracker>;
-  timeoutMs: number;
-  error: unknown;
-}
-
-const buildTimeoutDiagnostics = (modeLabel: string, modeMarker: RegExp, context: DiagnosticContext) => {
-  const {spawned, outputTracker, timeoutMs, error} = context;
-  const output = outputTracker.getOutput();
-  const runningModeLabel = modeLabel === 'Packaged' ? 'running in prod mode' : 'running in dev mode';
-  const markers = [
-    [runningModeLabel, modeMarker],
-    ['electron will open', /electron will open/i],
-    ['[e2e] renderer-ready', /\[e2e\] renderer-ready/i]
-  ] as const;
-  const markerStatus = markers.map(([label, matcher]) => `${label}: ${matcher.test(output) ? 'seen' : 'missing'}`);
-  const waitError = error instanceof Error ? error.message : String(error);
-  const spawnState = spawned
-    ? `pid=${spawned.pid ?? 'unknown'} exitCode=${spawned.exitCode ?? 'null'} signalCode=${spawned.signalCode ?? 'null'} killed=${spawned.killed}`
-    : 'spawned process: null';
-  const outputTail = output.split('\n').slice(-120).join('\n').slice(-16_000);
-  const lines = [
-    `${modeLabel} Electron did not emit [e2e] renderer-ready within ${timeoutMs}ms.`,
-    `Underlying wait error: ${waitError}`,
-    `Spawn state: ${spawnState}`,
-    `Marker status: ${markerStatus.join(', ')}`,
-    'Output tail (last 120 lines, max 16000 chars):',
-    outputTail
-  ];
-  return lines.join('\n');
-};
-
-const buildPackagedTimeoutDiagnostics = (
-  spawned: ReturnType<typeof spawn>,
-  outputTracker: ReturnType<typeof createSpawnOutputTracker>,
-  timeoutMs: number,
-  error: unknown
-) => {
-  return buildTimeoutDiagnostics('Packaged', /running in prod mode/i, {spawned, outputTracker, timeoutMs, error});
-};
-
-const buildDevelopmentTimeoutDiagnostics = (
-  spawned: ReturnType<typeof spawn> | null,
-  outputTracker: ReturnType<typeof createSpawnOutputTracker>,
-  timeoutMs: number,
-  error: unknown
-) => {
-  return buildTimeoutDiagnostics('Development', /running in dev mode/i, {spawned, outputTracker, timeoutMs, error});
 };
 
 interface TestContext {
@@ -348,26 +185,17 @@ const launchWithPlaywright = async (
   return {app, rendererConsoleMonitor};
 };
 
-const launchWithSpawn = async (
-  pathToBinary: string,
-  launchArgs: readonly string[],
-  isolatedEnvironment: Awaited<ReturnType<typeof createIsolatedE2EEnvironment>>,
-  outputTracker: ReturnType<typeof createSpawnOutputTracker>,
-  testStartedAtMs: number,
-  log: (message: string) => void
-) => {
-  const spawned = spawn(pathToBinary, launchArgs, {
-    env: isolatedEnvironment.env,
-    stdio: ['ignore', 'pipe', 'pipe']
-  });
-  setupSpawnOutputHandlers(spawned, outputTracker);
-  await waitForSpawnLaunch(spawned, launchTimeoutMs);
-  log(`Spawned Electron PID: ${spawned.pid ?? 'unknown'}.`);
-  await waitForOptionalLaunchMarker(spawned, outputTracker, log);
+const isMacCi = isCiEnvironment && process.platform === 'darwin';
+
+async function waitForSpawnRenderer(
+  spawned: ReturnType<typeof spawn>,
+  {outputTracker, log}: TestContext,
+  testStartedAtMs: number
+) {
   try {
     await outputTracker.waitForSpawnOutput(/\[e2e\] renderer-ready/i, rendererReadyTimeoutMs);
   } catch (error) {
-    if (isCiEnvironment && process.platform === 'darwin' && spawned.exitCode == null) {
+    if (isMacCi && spawned.exitCode == null) {
       const markerError = error instanceof Error ? error.message : String(error);
       const {fallbackStabilityMs, remainingBudgetMs} = resolveMacCiFallbackStabilityMs(testStartedAtMs);
       if (fallbackStabilityMs <= 0) {
@@ -387,13 +215,31 @@ const launchWithSpawn = async (
       throw new Error(buildPackagedTimeoutDiagnostics(spawned, outputTracker, rendererReadyTimeoutMs, error));
     }
   }
+}
+
+const launchWithSpawn = async (
+  pathToBinary: string,
+  launchArgs: readonly string[],
+  context: TestContext,
+  testStartedAtMs: number
+) => {
+  const {isolatedEnvironment, outputTracker, log} = context;
+  const spawned = spawn(pathToBinary, launchArgs, {
+    env: isolatedEnvironment.env,
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+  context.spawned = spawned;
+  setupSpawnOutputHandlers(spawned, outputTracker, debugE2E);
+  await waitForSpawnLaunch(spawned, launchTimeoutMs);
+  log(`Spawned Electron PID: ${spawned.pid ?? 'unknown'}.`);
+  await waitForOptionalLaunchMarker(spawned, outputTracker, log, windowTimeoutMs);
+  await waitForSpawnRenderer(spawned, context, testStartedAtMs);
   await waitForStability(spawnStabilityTimeoutMs);
   if (spawned.exitCode != null) {
     throw new Error(`Electron exited early with code ${spawned.exitCode}. Output:\n${outputTracker.getOutput()}`);
   }
 
   expect(outputTracker.extractCriticalRendererErrors()).toHaveLength(0);
-  return spawned;
 };
 
 const captureE2EScreenshot = async (app: ElectronApplication) => {
@@ -437,17 +283,6 @@ const cleanupElectronApp = async (app: ElectronApplication | null, log: (message
   }
 };
 
-const cleanupSpawnedProcess = async (spawned: ReturnType<typeof spawn> | null) => {
-  if (!spawned) {
-    return;
-  }
-  spawned.kill('SIGTERM');
-  await new Promise((resolve) => setTimeout(resolve, 500));
-  if (spawned.exitCode == null) {
-    spawned.kill('SIGKILL');
-  }
-};
-
 const cleanupTestContext = async (context: TestContext) => {
   context.rendererConsoleMonitor?.stop();
   await cleanupElectronApp(context.app, context.log);
@@ -479,14 +314,7 @@ e2eTest(
         context.app = app;
         context.rendererConsoleMonitor = rendererConsoleMonitor;
       } else {
-        context.spawned = await launchWithSpawn(
-          pathToBinary,
-          launchArgs,
-          context.isolatedEnvironment,
-          context.outputTracker,
-          testStartedAtMs,
-          context.log
-        );
+        await launchWithSpawn(pathToBinary, launchArgs, context, testStartedAtMs);
       }
     } finally {
       await cleanupTestContext(context);
@@ -510,7 +338,7 @@ e2eTest(
         },
         stdio: ['ignore', 'pipe', 'pipe']
       });
-      setupSpawnOutputHandlers(context.spawned, context.outputTracker);
+      setupSpawnOutputHandlers(context.spawned, context.outputTracker, debugE2E);
       await waitForSpawnLaunch(context.spawned, launchTimeoutMs);
       try {
         await context.outputTracker.waitForSpawnOutput(/\[e2e\] renderer-ready/i, developmentRendererReadyTimeoutMs);

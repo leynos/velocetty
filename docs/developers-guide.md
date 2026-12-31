@@ -2006,6 +2006,38 @@ a timeout names the marker that never arrived. Existing markers include
 `keymaps-active status=<applied|kept> window:new=<shortcuts>`, and
 `command-executed <command>`.
 
+The RPC listener passes Electron's structured console event to
+`rendererConsoleErrorMarker` in `app/config/renderer-console-marker.ts`. Only
+level `error` produces a marker such as `[e2e][renderer-error] app.js:42 boom`.
+Other levels return `null`. The spawn driver extracts the message and excludes
+known non-critical errors. `test/e2e/renderer-console.e2e.test.ts` launches a
+disposable development window and emits a warning and an error to exercise that
+path.
+
+The fast lane in `test/e2e/electron.e2e.test.ts` and the seeded probe in
+`test/e2e/renderer-console.e2e.test.ts` share `test/e2e/spawn-output.ts`. Its
+`setupSpawnOutputHandlers` enables independent UTF-8 decoding on stdout and
+stderr. The tracker returned by `createSpawnOutputTracker` stores the decoded
+text separately for each stream. A warning on one pipe cannot interrupt a
+marker on the other. Use `hasOutput` to check each stream for launch markers.
+`getDiagnosticOutput` groups stdout before stderr and separates the streams
+with a line break when needed. For debugging, `getOutput` returns the decoded
+chunks in arrival order.
+
+The following modules in `test/e2e/` support those checks.
+
+- `spawn-lifecycle.ts` controls the child process. It exports `sandboxArgs`,
+  `waitForSpawnLaunch`, `waitForOptionalLaunchMarker`, `waitForStability` and
+  `cleanupSpawnedProcess`. The tracker in `spawn-output.ts` owns the output.
+- `spawn-diagnostics.ts` builds packaged and development timeout reports from
+  the per-stream markers, child state and raw output tail.
+- The tracker calls `criticalRendererErrors` in `renderer-error-detection.ts`
+  to extract critical messages from `[e2e][renderer-error]` lines without
+  launching Electron. It imports `extractRendererErrorMessage` and
+  `isNonCriticalRendererError` from `electron-e2e-helpers.ts`.
+- `console-probe.mjs` drives the seeded warning and error in a disposable
+  Electron window for `renderer-console.e2e.test.ts`.
+
 The E2E entry point in `app/e2e-entry.mts` supplies `startShortcutProbe` with
 the required `ports` field of `ShortcutProbeDependencies`. The adapters in
 `app/config/e2e-shortcut-probe-ports.ts` provide `readRequestFile`,
@@ -2092,9 +2124,9 @@ sequenceDiagram
   ElectronMain->>Console: log [e2e] renderer-ready
   ElectronMain->>Renderer: send init(uid, profileName)
 
-  Renderer->>ElectronMain: console-message(level,message,line,sourceId)
-  ElectronMain->>ElectronMain: if level >= error
-  ElectronMain->>Console: log [e2e][renderer-error] sourceId:line message
+  Renderer->>ElectronMain: console-message(details)
+  ElectronMain->>ElectronMain: if details.level is error
+  ElectronMain->>Console: log [e2e][renderer-error] sourceId:lineNumber message
 
   BunTest->>ElectronMain: wait for renderer-ready marker
   ElectronMain-->>BunTest: renderer-ready observed
@@ -2135,7 +2167,7 @@ sequenceDiagram
 
   PWTest->>Renderer: type sentinel command into terminal
   Renderer-->>ElectronMain: console-message events
-  ElectronMain->>Console: log high severity errors as [e2e][renderer-error]
+  ElectronMain->>Console: log error events as [e2e][renderer-error] sourceId:lineNumber message
 
   PWTest->>Renderer: wait for rendered output containing sentinel
   Renderer-->>PWTest: terminal output with sentinel
