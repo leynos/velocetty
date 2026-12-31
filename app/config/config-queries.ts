@@ -9,13 +9,10 @@
 import type {ColorMap, configOptions} from '@shared/types/config';
 
 import {isJsonObject} from '../utils/runtime-guards';
-import {getCurrentConfig, hasCurrentConfig} from './current-config';
+import {getCurrentConfig} from './current-config';
 import {fixConfigDefaults as applyConfigDefaults} from './fix-config-defaults';
 import _openConfig from './open';
 import {cfgDir} from './paths';
-
-/** Shows a title and body to the user; the warning paths take it as a dependency. */
-export type ConfigWarningNotifier = (title: string, body: string) => void;
 
 /**
  * Lists the deprecated CSS class names the configuration still uses.
@@ -37,30 +34,6 @@ export const getDeprecatedCSS = (config: configOptions) => {
     }
   });
   return deprecated;
-};
-
-/**
- * Warns once when the active configuration uses deprecated CSS classes.
- *
- * Silent before start-up has stored a configuration, so a query cannot warn.
- *
- * @param notify - Shows the warning to the user.
- *
- * @example
- * ```ts
- * checkDeprecatedConfig(notify); // notifies only when a deprecated class is in use
- * ```
- */
-export const checkDeprecatedConfig = (notify: ConfigWarningNotifier) => {
-  if (!hasCurrentConfig()) {
-    return;
-  }
-  const deprecated = getDeprecatedCSS(getCurrentConfig().config);
-  if (deprecated.length === 0) {
-    return;
-  }
-  const deprecatedStr = deprecated.join(', ');
-  notify('Configuration warning', `Your configuration uses some deprecated CSS classes (${deprecatedStr})`);
 };
 
 /**

@@ -11,8 +11,7 @@ import path from 'node:path';
 
 import type {ConfigMetrics} from './config-metrics';
 import type {ConfigSpanRecorder} from './config-spans';
-import type {ConfigWarningNotifier} from './config-queries';
-import {checkDeprecatedConfig} from './config-queries';
+import {reportConfigWarnings, type ConfigWarnings} from './config-warnings';
 import type {ImportRecord, ImportRecorder} from './config-observability';
 import {getCurrentConfig, hasCurrentConfig, setCurrentConfig} from './current-config';
 import {formatKeymapsMarker, type E2EKeymapStatus} from './e2e-keymap-probe';
@@ -101,13 +100,12 @@ export const emitKeymapsMarker = (
 };
 
 /** The collaborators the watcher runtime needs from the composition root. */
-export type ConfigWatchDependencies = {
+export type ConfigWatchDependencies = ConfigWarnings & {
   /** Re-runs the configuration import; the watcher never constructs it itself. */
   readonly importConfiguration: (phase: 'reload') => ConfigImportResult;
   readonly recorder: ImportRecorder;
   readonly spans: ConfigSpanRecorder;
   readonly metrics: ConfigMetrics;
-  readonly notify: ConfigWarningNotifier;
   /** Receives the E2E markers a reload reports; the composition root chooses it. */
   readonly markerSink: E2EMarkerSink;
   /** The tree that supplied the active configuration, named in every record. */
@@ -147,7 +145,7 @@ export type ConfigWatchRuntime = {
  *
  * @example
  * ```ts
- * const runtime = createConfigWatchRuntime({importConfiguration, recorder, spans, metrics, notify, markerSink, configTree, watchedFiles});
+ * const runtime = createConfigWatchRuntime({importConfiguration, recorder, spans, metrics, notify, customCss, markerSink, configTree, watchedFiles});
  * const watcher = runtime.watch(startupStamps);
  * ```
  */
@@ -209,10 +207,11 @@ export const createConfigWatchRuntime = (dependencies: ConfigWatchDependencies):
     // subscriber that releases another one, or registers a new one, must not
     // change who is notified while this dispatch is in progress.
     const subscribersToNotify = new Set(watchers);
+    // A subscriber may throw or apply another configuration before returning.
+    reportConfigWarnings(dependencies);
     for (const {notify: notifySubscriber} of subscribersToNotify) {
       notifySubscriber();
     }
-    checkDeprecatedConfig(notify);
     emitKeymapsMarker(report, config.keymaps, markerSink);
   };
 

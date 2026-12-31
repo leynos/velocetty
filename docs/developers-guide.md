@@ -469,6 +469,28 @@ Injecting these dependencies keeps the service, importer, and watcher testable
 in `bun test` without Electron, a real clock, or a real filesystem. See
 [Configuration architecture](configuration-architecture.md) for the data flow.
 
+### Custom CSS advisories
+
+Each call to `setup` in `app/config.ts` creates one reporter from
+`app/config/custom-css/advisory-reporter.ts`. Start-up and
+`app/config/config-watch.ts` pass that same reporter to `reportConfigWarnings`
+in `app/config/config-warnings.ts` after applying the import. The
+`getDeprecatedCSS` query only lists deprecated classes. Reading it cannot
+consume or reset the warning.
+
+`app/config/custom-css/advisory-policy.ts` checks the root and every profile.
+Any non-empty `termCSS` after trimming, including a comment, creates the
+`inert-term-css` finding. The reporter returns a `warn` transition when that
+finding first appears. Only `reportConfigWarnings` sends the notification.
+Editing the rules or moving them to another profile leaves the finding active.
+Clearing all values rearms the warning. Reporter instances keep separate
+histories even if they share a notifier.
+
+The `CustomCssNotifier` port accepts a title and body. Extend the policy and
+reporter together for new findings and reuse this port. Keep Electron out of
+both modules. Run `bun test --isolate test/unit/term-css-warning*.test.ts` to
+check the policy, generated histories and start-up and reload wiring.
+
 ### Configuration health signals
 
 Each import attempt emits one attempt line and exactly one bounded record on
