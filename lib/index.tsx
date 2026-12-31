@@ -157,3 +157,6 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
   });
 };
 startRenderer(process.env);
+// Decision D-2 in #250 keeps this at the bundle boundary. Navigation time includes
+// loading the bundle and its synchronous renderer bootstrap.
+console.log('total init time', performance.now());
