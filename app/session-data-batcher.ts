@@ -1,4 +1,5 @@
 /** @file Decodes PTY chunks for Session and batches ordered output until a timer or explicit flush. */
+import {utf8ByteLength} from './utils/utf8-byte-length';
 import {StringDecoder} from 'node:string_decoder';
 
 import {PTY_BATCH_DURATION_MS, PTY_BATCH_MAX_BYTES} from './constants/runtime-telemetry';
@@ -42,24 +43,33 @@ export default class DataBatcher {
 
   reset() {
     this.data = this.uid;
-    this.dataBytes = Buffer.byteLength(this.uid, 'utf8');
+    this.dataBytes = utf8ByteLength(this.uid);
     this.cancelScheduledFlush?.();
     this.cancelScheduledFlush = null;
     this.hasData = false;
+  }
+
+  private appendedBytes(decoded: string, bytes: number): number {
+    // Joining two lone surrogates replaces two three-byte U+FFFDs with one
+    // four-byte scalar. Never join across the UID or an emitted frame.
+    const joinsPair = this.hasData && /^[\uDC00-\uDFFF]/.test(decoded) && /[\uD800-\uDBFF]$/.test(this.data);
+    return joinsPair ? bytes - 2 : bytes;
   }
 
   write(chunk: Buffer | string) {
     // A restore flush can leave a partial code point inside StringDecoder.
     // Charge all its bytes to the batch where that character actually appears.
     const decoded = Buffer.isBuffer(chunk) ? this.decoder.write(chunk) : chunk;
-    const chunkBytes = Buffer.byteLength(decoded, 'utf8');
-    if (this.dataBytes + chunkBytes >= PTY_BATCH_MAX_BYTES) {
-      // We've reached the max batch size. Flush it and start another one
+    const chunkBytes = utf8ByteLength(decoded);
+    let appended = this.appendedBytes(decoded, chunkBytes);
+    if (this.dataBytes + appended >= PTY_BATCH_MAX_BYTES) {
       this.flush();
+      // The callback may have started another batch.
+      appended = this.appendedBytes(decoded, chunkBytes);
     }
 
     this.data += decoded;
-    this.dataBytes += chunkBytes;
+    this.dataBytes += appended;
     this.hasData ||= decoded.length > 0;
 
     if (!this.cancelScheduledFlush) {

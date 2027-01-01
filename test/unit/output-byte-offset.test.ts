@@ -1,6 +1,7 @@
 /** @file Pure byte counts and acknowledgement offset boundary tests. */
 import {expect, test} from 'bun:test';
-import {utf8ByteLength, isOutputByteOffset} from '../../lib/utils/output-byte-offset';
+import {utf8ByteLength} from '@shared/utf8-byte-length';
+import {isOutputByteOffset} from '../../lib/utils/output-byte-offset';
 
 test('byte counts agree with the transport for UTF-8 and lone surrogates', () => {
   for (const text of ['', 'ascii', 'é', '漢字', '😀', '\uD83D', '\uDE00', 'é😀\x1B[0m']) {

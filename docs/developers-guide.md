@@ -89,6 +89,12 @@ Runtime modules still live primarily in `lib/` (frontend) and `app/` (backend).
 Treat those folders as the active implementation roots until follow-on
 migration work moves modules under `frontend/src` and `backend/src`.
 
+The standalone `app/` may use the generated copies made by
+`bin/sync-output-runtime.ts`. In `shared/src/output-byte-accounting.ts`,
+`addSourceBytes` accumulates each encoder step for the renderer counter. Its
+generated counterpart serves the main-process batcher and frame counter. See
+[PTY byte accounting](#pty-byte-accounting) for the synchronization check.
+
 Dependency direction must remain one-way:
 
 - `frontend -> shared`
@@ -1198,13 +1204,101 @@ fragment parsed. A successful invocation must forward at least one write. Each
 drain acknowledges only the last offset of that prefix. Repeated offsets cannot
 advance progress. Closing the session invalidates outstanding callbacks.
 
+#### PTY byte accounting
+
 Both the development and production variants of `configureStore(wiring)` in
 `lib/store/configure-store.ts` require an `OutputWiring` object containing the
 registry, an acknowledgement callback and an `OutputWriteDiagnosticsPort`. Pass
 the same object to `createWriteMiddleware(wiring)` in
 `lib/store/write-middleware.ts`. This factory replaces the former singleton as
-the default export. The renderer uses `utf8ByteLength` and `isOutputByteOffset`
-in `lib/utils/output-byte-offset.ts` to count source bytes and validate offsets.
+the default export. The renderer validates offsets with `isOutputByteOffset` in
+`lib/utils/output-byte-offset.ts`. Batching, IPC and renderer progress count
+decoded source text with `shared/src/utf8-byte-length.ts`. Run
+`bun bin/sync-output-runtime.ts` after changing that source or its accounting
+helper. The standalone app cannot resolve shared aliases at runtime. Its two
+generated files under `app/utils` are compared byte for byte in the tests.
+
+The synchronous counter reuses an 8192-byte buffer per module. Each
+`TextEncoder.encodeInto` call supplies a number of UTF-16 code units consumed
+and a number of bytes written. A valid split for additive counts never divides
+a surrogate pair. A divided pair encodes as two replacement characters when its
+halves are counted independently. When two writes join a pair inside one batch,
+subtract two bytes before testing the flush threshold. Recalculate the cost if
+a flush separates the halves. Only the batch size includes the UID.
+
+`dafny verify shared/src/output-byte-accounting.dfy` proves exact prefix
+addition for any sequence of non-negative encoder counts whose final offset is
+at most 9007199254740991. The proof trusts the native encoder, progress at
+scalar boundaries, and the mapping of safe JavaScript integers to Dafny
+integers. `ConsumeSource` proves that positive encoder steps over a complete
+partition consume the remaining units exactly once. `FrameProgress` proves that
+removing the routing prefix and advancing the renderer offset give the same
+increment for equivalent partitions. `JoinPair` checks the two-byte correction.
+The model assumes that both consumers receive the same decoded source and that
+the platform honours its encoder contract. The property tests exercise these
+assumptions through the batcher, frame and renderer with independent encoders,
+including a flush between surrogate halves.
+
+On this Linux host, nine rounds of synthetic prompts and sustained output gave
+the following median microseconds per call. The scalar loop allocates no output
+buffer. Plain encode allocates one per call. The reusable buffer still incurs
+the result records and any string slices. These measurements do not establish
+end-to-end terminal latency for #318.
+
+| Decoded input  | Bytes | encode | encodeInto | Scalar loop |
+| -------------- | ----: | -----: | ---------: | ----------: |
+| Prompt         | 14    | 1.69   | 0.20       | 0.18        |
+| Coloured ASCII | 77824 | 195.13 | 6.63       | 1179.25     |
+| Mixed Unicode  | 61440 | 498.96 | 149.07     | 1428.34     |
+
+For #357, Electron 45.2.1 in Node mode (Node 24.22.1) also ran the 447-byte
+rapid trace from issue #318 on Ibara WSL2. The table gives medians over eleven
+timed rounds of 20,000 counts after warm-up. A separate round sampled V8 heap
+allocations at a 256-byte interval, including collected objects.
+
+| Counter                | ns per call | MiB/s  | Sampled bytes per call | Samples |
+| ---------------------- | ----------: | -----: | ---------------------: | ------: |
+| Previous renderer loop | 1932.6      | 220.6  | 0.334                  | 8       |
+| Shared counter         | 92.4        | 4615.8 | 0.056                  | 4       |
+| Node Buffer            | 55.8        | 7639.6 | 0.046                  | 3       |
+
+The sample counts are too small to rank allocations. Throughput describes
+repeated counts of the same ASCII string. The independent transport oracle
+remains in the tests. Two live Xvfb and SwiftShader trials per mode at
+`b1387f80` matched text, cursor, grid, buffer, cells and image. Delivery to
+parser observation took 31.05–31.46 ms visible, 91.89–96.21 ms hidden,
+65.01–65.24 ms minimized and 630.92–631.32 ms over pool capacity. Concurrent
+builds limit the use of these observations for performance qualification.
+
+The offline #335 fixture at `90fb1224` also ran in Chromium and sandboxed
+Electron with the shared counter checking replay output lengths. Both hosts
+selected `A-79` and returned final lines `A-79` and `B-79xyz`. Chromium fitted
+108 columns and 35 rows with 45 scrollback rows and cursor row 34. Electron
+fitted 85 columns and 27 rows with 53 scrollback rows and cursor row 26. The
+browser build required no Node polyfill.
+
+Repeat the instrumented check on Linux with #335 checked out at `fcb0909e` and
+Playwright Chromium installed. Set `CHROMIUM_BIN` to use a local binary. The
+runner copies the fixture into a fresh build directory and checks each complete
+UTF-8 frame before xterm receives it. The fixture sends complete frames. The
+separate PTY integration test checks split surrogate pairs.
+
+```bash
+xvfb-run -a bun test/browser-byte-count.ts ../issue-335-browser-terminal-fixture
+```
+
+The [compressed JSON reports](evidence/issue-357/replay.json.gz) include the
+rapid trials above and the 147-byte synthetic-v1 trace from #340. Use
+`gzip -dc docs/evidence/issue-357/replay.json.gz | jq keys` to list the runs.
+The #318 driver at `f0dedce1` exercised the #357 package on Ibara WSL2 with
+Xvfb and SwiftShader. The production sources at `2ea6c66c` match `b1387f80`.
+All four visible checkpoints and the ten-minute soak passed. The soak recorded
+567 iterations without a delayed checkpoint. Hidden, minimized and over-pool
+recovery matched both cells and pictures. The over-pool run reproduced the
+baseline telemetry discrepancy after three evictions. One context remained
+mounted, but the main process counted two. See
+[#349](https://github.com/leynos/velocetty/issues/349) for pool cleanup. These
+software runs do not qualify physical GPU performance.
 
 Each session's `TerminalOutput` in `lib/utils/terminal-output.ts` queues writes
 until mount using `PreAttachOutputQueue` in

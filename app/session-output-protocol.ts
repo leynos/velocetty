@@ -1,5 +1,5 @@
 /** @file Validates output IPC and counts bytes in UID-prefixed PTY frames. */
-import {Buffer} from 'node:buffer';
+import {utf8ByteLength} from './utils/utf8-byte-length';
 import {z} from 'zod';
 import type {SessionId} from '@shared/types/common';
 import {asSessionId} from './utils/shared-ids';
@@ -41,5 +41,5 @@ export const parseOutputRestoreRequest = (payload: unknown): OutputParseResult<O
 export function sessionOutputByteLength({uid, data}: {uid: string; data: string | undefined}): number | undefined {
   if (data === undefined || !data.startsWith(uid)) return undefined;
   const output = data.slice(uid.length);
-  return output.length > 0 ? Buffer.byteLength(output, 'utf8') : undefined;
+  return output.length > 0 ? utf8ByteLength(output) : undefined;
 }

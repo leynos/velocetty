@@ -2,7 +2,7 @@
 import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
-import {utf8ByteLength} from '../../lib/utils/output-byte-offset';
+import {utf8ByteLength} from '@shared/utf8-byte-length';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
 
 const PROPERTY_SEED = 3_162_026;
