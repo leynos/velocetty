@@ -15,9 +15,13 @@ local fixtures in this unsandboxed test instance. Set `REPORT` to an absolute
 scratch evidence directory and use a fresh subdirectory per run.
 
 ```bash
-unset WAYLAND_DISPLAY
-python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
-python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  unset WAYLAND_DISPLAY
+  python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
+  python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
+)
 ```
 
 The Linux fast Electron lane also runs the bounded pinned replay through
@@ -38,12 +42,16 @@ For offline verification on Linux, enable only loopback inside an isolated
 network namespace. Playwright needs loopback to reach the local test process.
 
 ```bash
-export REPORT
-export BUN_INSTALL_CACHE_DIR="$REPORT/empty-cache"
-unshare -Urn sh -c '
-  ip link set lo up && ip -br a &&
-    python3 test/replay/bounded_xvfb.py 130 bun --no-install test/replay/run.ts "$REPORT/offline"
-'
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  export REPORT
+  export BUN_INSTALL_CACHE_DIR="$REPORT/empty-cache"
+  unshare -Urn sh -c '
+    ip link set lo up && ip -br a &&
+      python3 test/replay/bounded_xvfb.py 130 bun --no-install test/replay/run.ts "$REPORT/offline"
+  '
+)
 ```
 
 The disposable writer uses only Bun, built-in modules and the copied protocol
@@ -55,12 +63,16 @@ supervisor starts Xvfb and reaps the window manager and detached processes. It
 returns status 124 on timeout.
 
 ```bash
-for mode in hidden minimized over-pool; do
-  python3 test/replay/bounded_xvfb.py 130 sh -ec '
-    icewm >/dev/null 2>&1 &
-    exec bun test/replay/run.ts "$1" "$2"
-  ' replay "$REPORT/$mode" "$mode" || exit 1
-done
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  for mode in hidden minimized over-pool; do
+    python3 test/replay/bounded_xvfb.py 130 sh -ec '
+      icewm >/dev/null 2>&1 &
+      exec bun test/replay/run.ts "$1" "$2"
+    ' replay "$REPORT/$mode" "$mode" || exit 1
+  done
+)
 ```
 
 ## Read the evidence
@@ -140,6 +152,47 @@ reset caused the failures. A separate loopback-only replay in its own Xvfb
 passed all four barriers and both negative controls. Continue to fail an exact
 pixel mismatch after the bounded paint samples. Record any further long-run
 failure as a presentation regression until its cause is established.
+
+On 28 December 2026 the revised harness at `295624d3` completed 541 cycles in
+600.864 seconds on Ibara. All 2,164 checkpoints matched on the first sample.
+The 95th percentile was 16.7 ms. This later run preserves the earlier failures
+as observations without assigning a cause.
+
+On the same day, the 5.3 replay at `53aa9af5` on Ibara completed 544 cycles in
+600.664 seconds. All 2,176 checkpoints matched with no delayed checkpoints. The
+p95 frame interval was 17.8 ms under Xvfb. Both this soak and the separate
+rapid-redraw trials launched `node_modules/electron/dist/electron` with
+`dist/app/e2e-entry.mjs`. Only the packaged launch and resize smoke used
+`dist/linux-unpacked/hyper`.
+
+At `f5c4fdab`, the revised writer and checkpoint capture ran twice on Ibara.
+After 441 seconds of completed cycles the first run failed at byte three. The
+writer interval was 53.14 ms against a 4 ms target. With CPUs 16–31 available
+to the replay and the original timing limits, the retry completed 550 cycles in
+600.313 seconds. All 2,200 checkpoints matched without delay. The p95 frame
+interval was 17.7 ms. These observations do not establish the cause of the
+first failure. Both rapid-redraw trials in each of the four visibility modes
+matched parser state and images. All 24 recorded PNG hashes matched the saved
+files.
+
+The repeat at `3fe7f2b4`, using replay harness `64b80f6d`, completed 551 cycles
+in 600.624 seconds on the same host. All 2,204 checkpoints matched without a
+delayed frame. The p95 frame interval was 17.7 ms. Two rapid-redraw trials in
+each visibility mode matched text, cursor, grid, buffer, cells and images. The
+SHA-256 digests of all 24 saved images matched their reports.
+
+At `e3eaede1`, the revised harness from `893363be` completed 546 cycles in
+600.195 seconds. All 2,184 checkpoints matched. No frames were delayed and the
+p95 interval was 17.7 ms. Both rapid redraw trials in each of four visibility
+modes matched the parser, grid, cursor, buffer, cell state and image. All 24
+PNG digests matched the retained files. These observations cover Ibara under
+Xvfb with software rendering.
+
+The frozen trace includes DEC private mode 2026 bytes. xterm.js 5.3 lacks
+synchronized presentation semantics. Replaying the trace checks delivery,
+parser state and the sampled image. It cannot establish that intermediate
+redraws remained hidden. See the [runtime smoke](xterm-runtime-smoke.md) for
+the separate xterm.js 6 workload.
 
 ## Measurements on Ibara
 

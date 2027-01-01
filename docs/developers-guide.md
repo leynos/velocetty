@@ -1979,6 +1979,77 @@ Those suites inject in-memory fakes for the five dispatcher ports instead of
 mocking modules, so the directory is safe under explicit concurrency. Property
 tests set their own run counts and per-test timeouts.
 
+### Runtime smoke harness
+
+Before changing xterm, prepare the locked Electron install, `xvfb-run` and a
+staged Linux application built for the pinned Electron ABI. Follow the
+[xterm runtime smoke procedure](xterm-runtime-smoke.md) to install
+`@xterm/xterm@6.0.0` and `@xterm/addon-webgl@0.19.0` with `--ignore-scripts`
+inside `target/fixture` and build the bundle. Use a clean profile for each run.
+The first command checks DOM and WebGL in isolation. The second uses its own
+disposable profile to check Bash startup, PTY resize and shell exit.
+
+```bash
+(
+  set -eu
+  profile=$(mktemp -d "$PWD/target/profile.XXXXXXXX")
+  timeout 150 xvfb-run -a node_modules/electron/dist/electron \
+    --no-sandbox --user-data-dir="$profile" --use-angle=swiftshader target/fixture/main.mjs
+  timeout 135 xvfb-run -a bun test/runtime-smoke/packaged.ts "$PWD/dist/linux-unpacked/hyper"
+)
+```
+
+#### Rapid PTY redraws
+
+Follow [Real Electron terminal replay](#real-electron-terminal-replay) to build
+`dist/app/e2e-entry.mjs` and install `node_modules/electron/dist/electron`.
+Install Xvfb, `python3`, `icewm`, DejaVu Sans Mono and Bitstream Vera. The
+`rapid-cli.ts` launcher sets `RUN_E2E=1` and uses `test/replay/fonts.conf`. Set
+`OUT` to a new scratch evidence directory for this single pass.
+
+```bash
+(
+  : "${OUT:?Set OUT to a new scratch evidence directory}"
+  mkdir -p "$OUT" || exit 1
+  for mode in visible hidden minimized over-pool; do
+    mkdir -p "$OUT/$mode" || exit 1
+    nice -n 15 python3 test/replay/bounded_xvfb.py 130 sh -ec \
+      'icewm >/dev/null 2>&1 & exec bun --no-install test/runtime-smoke/rapid-cli.ts "$1" "$2"' \
+      rapid "$OUT/$mode" "$mode" > "$OUT/$mode/run.log" 2>&1 || exit 1
+  done
+)
+```
+
+In `test/runtime-smoke/`, `rapid-cli.ts` starts an isolated Electron app.
+`parseRapidArguments` in `rapid-arguments.ts` accepts a directory and an
+optional mode (`visible`, `hidden`, `minimized` or `over-pool`). The default is
+`visible`. Any extra argument, even an empty one, fails before launch.
+
+The driver keeps surface control, observation and report assembly separate.
+Only the Electron adapter accesses the page. The comparison and report builder
+consume observations without accessing a browser or writing files.
+
+- `rapid-run.ts` wires `runRapidReplay`, `runRapidTrial` and `driveBurst`.
+  It applies `requireRapidMatch` after `persistTrial` writes the four frames
+  and report through `RapidArtifactSink`. The launcher supplies package
+  versions. `rapid-trace.ts` defines `rapidTrace` and `requireRapidParserState`.
+- `rapid-surface.ts` supplies `hideInExistingTab`, `restoreSurface` and
+  `waitForReferencePresentation`. The driver starts the fit wait before
+  restoring a hidden pane and awaits it after the parser barrier.
+- `rapid-capture.ts` supplies `readCapture`, `screenBounds` and `runtimeSample`.
+  `rapid-observation.ts` checks the blank start with `requireDistinctStart` and
+  compares frames with `compareRapidCaptures`. `rapid-report.ts` exposes
+  `buildRapidReport` for pure report assembly.
+- `rapid-image.ts` maps glyphs with `cellBounds` and checks the supplied text
+  with `requireRapidGlyphs`. `decodeRapidPng` in `rapid-png.ts` uses
+  `readRapidPngParts` in `rapid-png-container.ts`, `readRapidPngHeader` in
+  `rapid-png-header.ts` and `decodePngPixels` in `rapid-png-pixels.ts`.
+
+Run `bun test --isolate test/unit/runtime-rapid*.test.ts` for the driver and
+comparison checks. Only the live recipe above exercises real Electron
+presentation and PTY delivery. See the
+[measurements and timing limits](xterm-runtime-smoke.md#short-xterm-53-rapid-pty-comparison).
+
 ### Real Electron terminal replay
 
 The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0
@@ -2034,26 +2105,34 @@ absolute scratch evidence directory. The offline command uses `unshare` and
 `ip` to enable loopback alone for local Playwright communication.
 
 ```bash
-export REPORT
-unset WAYLAND_DISPLAY
-python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
-python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
-unshare -Urn sh -c '
-  ip link set lo up && ip -br a &&
-    python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/offline"
-'
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  export REPORT
+  unset WAYLAND_DISPLAY
+  python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
+  python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
+  unshare -Urn sh -c '
+    ip link set lo up && ip -br a &&
+      python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/offline"
+  '
+)
 ```
 
 Run the manual recovery modes on a separate 640 × 480, 24-bit X display managed
 by IceWM so that minimization changes the actual window state.
 
 ```bash
-for mode in hidden minimized over-pool; do
-  python3 test/replay/bounded_xvfb.py 130 sh -ec '
-    icewm >/dev/null 2>&1 &
-    exec bun test/replay/run.ts "$1" "$2"
-  ' replay "$REPORT/$mode" "$mode" || exit 1
-done
+(
+  set -eu
+  : "${REPORT:?Set REPORT to a new scratch evidence directory}"
+  for mode in hidden minimized over-pool; do
+    python3 test/replay/bounded_xvfb.py 130 sh -ec '
+      icewm >/dev/null 2>&1 &
+      exec bun test/replay/run.ts "$1" "$2"
+    ' replay "$REPORT/$mode" "$mode" || exit 1
+  done
+)
 ```
 
 Inspect `report.json` for successful measurements, `failure.json` for a

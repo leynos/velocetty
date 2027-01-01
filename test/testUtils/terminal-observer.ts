@@ -7,6 +7,8 @@
 import type {JSHandle, Page} from 'playwright';
 
 export interface CapturedTerminal {
+  readonly cols: number;
+  readonly rows: number;
   element?: HTMLElement;
   parser: {registerOscHandler: (id: number, handler: () => Promise<boolean>) => {dispose: () => void}};
   buffer: {
