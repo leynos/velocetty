@@ -296,6 +296,17 @@ terminal writes can prevent Velocetty from tracking progress. See the
 [4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
 instructions for plugin authors.
 
+## Opening terminal links
+
+Click a plain web address or a labelled OSC 8 hyperlink to open its HTTP or
+HTTPS destination in the external browser. To require a modifier, set
+`webLinksActivationKey` under `config` in `config.json5` to `ctrl`, `alt`,
+`shift` or `meta`. The default empty string allows a click alone. Changes apply
+to existing panes. Velocetty ignores other URL schemes and denies requests to
+open child windows, including blank ones. See the
+[4.0.0 terminal link migration note](migration-terminal-links.md) for changes
+to labelled links.
+
 ## Keyboard shortcuts
 
 Keyboard shortcuts are stored in `keybindings.json5`, separately from the rest

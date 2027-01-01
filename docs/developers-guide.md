@@ -671,6 +671,23 @@ The following features are explicitly deferred:
   `docs/tracking-issues.md`.
 - **Workspace-level overrides**: Will be implemented in a future milestone.
 
+## Terminal link activation
+
+`createWebLinkHandler` in `lib/utils/web-link.ts` checks the live modifier for
+both plain URLs and OSC 8 links. A non-empty modifier must be held. The cached
+terminal receives a fresh handler on remount.
+
+In `app/ui/window.ts`, `terminalLinks` from `app/utils/terminal-links.ts` binds
+the `open external` listener. It calls `webUrl` in `app/utils/web-url.ts` to
+allow only canonical HTTP and HTTPS destinations without control characters.
+The window denies every renderer popup. Diagnostics use fixed categories and
+omit destinations and error text.
+
+Run
+`bun test --isolate test/unit/web-link*.test.ts test/unit/terminal-links.test.ts`
+and the packaged `bun run test:e2e:fast` suite. The browser is replaced by a
+recorder in the Electron test.
+
 ## Internal module seams
 
 These modules are the seams a test drives directly rather than through the

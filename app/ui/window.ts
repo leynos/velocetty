@@ -1,7 +1,6 @@
 /** @file Creates and manages the main application window. */
 import {existsSync} from 'node:fs';
 import path from 'node:path';
-import {URL, fileURLToPath} from 'node:url';
 
 import {app, BrowserWindow, shell, Menu} from 'electron';
 import type {BrowserWindowConstructorOptions} from 'electron';
@@ -12,6 +11,7 @@ import {getWorkingDirectoryFromPID} from 'native-process-working-directory';
 import {v4 as uuidv4} from 'uuid';
 import {z} from 'zod';
 
+import {terminalLinks} from '../utils/terminal-links';
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
@@ -77,17 +77,6 @@ const parseSessionExtraOptions = (payload: sessionExtraOptions = {}): sessionExt
   }
 
   throw new InvalidSessionExtraOptionsError('Session options payload must be an object.');
-};
-
-const handleDroppedURL = (url: string) => {
-  const protocol = new URL(url).protocol;
-  if (protocol === 'file:') {
-    const path = fileURLToPath(url);
-    return {uid: null, data: path, escaped: true};
-  }
-  if (protocol === 'http:' || protocol === 'https:') {
-    return {uid: null, data: url};
-  }
 };
 
 /** Builds Electron options before plugin decoration. Example: createWindowOptions(cfg, {width: 800}). */
@@ -363,9 +352,12 @@ export function newWindow(
     // Used in the "About" dialog
     setRendererType(asRendererUid(uid), type, reason, runtimeMetrics);
   });
-  rpc.on('open external', ({url}) => {
-    void shell.openExternal(url);
-  });
+  const links = terminalLinks(
+    (url) => shell.openExternal(url),
+    (reason) => console.warn('terminal-link', reason),
+    (data) => rpc.emit('session data send', data)
+  );
+  rpc.on('open external', links.openExternal);
   rpc.on('open context menu', (selection) => {
     Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
   });
@@ -417,23 +409,9 @@ export function newWindow(
     }
   });
 
-  // If file is dropped onto the terminal window, navigate and new-window events are prevented
-  // and it's path is added to active session.
-  window.webContents.on('will-navigate', (event, url) => {
-    const data = handleDroppedURL(url);
-    if (data) {
-      event.preventDefault();
-      rpc.emit('session data send', data);
-    }
-  });
-  window.webContents.setWindowOpenHandler(({url}) => {
-    const data = handleDroppedURL(url);
-    if (data) {
-      rpc.emit('session data send', data);
-      return {action: 'deny'};
-    }
-    return {action: 'allow'};
-  });
+  // Only direct navigation retains the legacy drop path.
+  window.webContents.on('will-navigate', links.navigate);
+  window.webContents.setWindowOpenHandler(links.denyPopup);
 
   // expose internals to extension authors
   window.rpc = rpc;
