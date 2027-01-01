@@ -4,6 +4,7 @@ on:
     paths:
       - 'shared/src/settings/**'
       - 'app/config/keybindings-policy.ts'
+      - 'app/session-batch-policy.ts'
       - 'test/proofs/**'
       - '**/*.dfy'
       - '**/*.dfy.gen'

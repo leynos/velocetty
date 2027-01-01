@@ -20,6 +20,7 @@ export type SessionOutputTransition = OutputFlowState & {
 /** Session events and PTY controls consumed by the output adapter. */
 export type SessionOutputSession = {
   batcher: {flush(): void} | null;
+  afterOutputDelivery?(ready: () => void): void;
   pty: {pause(): void; resume(): void} | null;
   exit(): void;
   on(event: 'data' | 'exit' | 'pty ready', listener: (data?: string) => void): void;
@@ -143,6 +144,7 @@ export class SessionOutputRouter {
         else session.pty?.resume();
       },
       flush: () => session.batcher?.flush(),
+      afterDelivery: session.afterOutputDelivery?.bind(session),
       emitBarrier: (token, bytes) => this.emitBarrier({uid: asSessionId(uid), token, bytes}),
       reportTransition: (transition, state) => this.reportTransition?.({uid, transition, ...state})
     });

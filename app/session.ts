@@ -18,6 +18,7 @@ import {cliScriptPath} from './config/paths';
 import {productName, version} from './package.json';
 import {getDecoratedEnv} from './plugins';
 import DataBatcher from './session-data-batcher';
+import {isString} from './utils/runtime-guards';
 import {createSessionEnvironment} from './session-environment';
 import {resolveSessionExit} from './session-exit';
 import {formatSessionExitMessage} from './session-exit-message';
@@ -87,6 +88,10 @@ export default class Session extends EventEmitter {
   ended: boolean;
   initTimestamp: number;
   profile!: string;
+  // Keep the session exit signal behind any finish that can re-enter via data listeners.
+  private readonly pendingOutput: Array<string | (() => void)> = [];
+  private batcherFinishDepth = 0;
+  private exitPending = false;
   constructor(
     options: SessionOptions,
     private readonly runtime: SessionRuntimePorts = sessionRuntime
@@ -120,15 +125,19 @@ export default class Session extends EventEmitter {
 
     this.pty = this.spawnPty(shell, shellArgs, options);
 
-    this.batcher = new DataBatcher(uid, (data) => this.emit('data', data));
+    const batcher = new DataBatcher(uid, (data) => this.deliverFrame(data));
+    this.batcher = batcher;
     this.pty.onData((chunk) => {
       if (this.ended) {
         return;
       }
-      this.batcher?.write(chunk);
+      batcher.write(chunk);
     });
 
-    this.pty.onExit((event) => this.handlePtyExit(event, {uid, rows, cols, cwd, shell, shellArgs, profile}));
+    this.pty.onExit((event) => {
+      if (this.batcher !== batcher || batcher.finished) return;
+      this.handlePtyExit(event, {uid, rows, cols, cwd, shell, shellArgs, profile});
+    });
 
     this.shell = shell;
     this.emit('pty ready');
@@ -157,17 +166,57 @@ export default class Session extends EventEmitter {
 
     const message = formatSessionExitMessage(outcome, options);
     this.runtime.warn(message);
-    this.batcher?.write(message.replaceAll('\n', '\r\n'));
-    this.batcher?.flush();
+    this.finishBatcher(this.batcher, message.replaceAll('\n', '\r\n'));
     if (outcome.kind === 'fallback') {
       this.init({...options, shell: outcome.shell, shellArgs: outcome.shellArgs});
     }
   }
 
+  /** Order restore barriers after already queued frames. Example: session.afterOutputDelivery(emitBarrier). */
+  afterOutputDelivery(ready: () => void) {
+    if (this.pendingOutput.length > 0) this.pendingOutput.push(ready);
+    else ready();
+  }
+
+  private deliverFrame(data: string) {
+    // Keep the current frame in the queue until every listener has seen it.
+    // Array iteration includes frames appended synchronously by a listener.
+    this.pendingOutput.push(data);
+    if (this.pendingOutput.length > 1) return;
+    try {
+      for (const entry of this.pendingOutput) {
+        if (isString(entry)) this.emit('data', entry);
+        else entry();
+      }
+    } finally {
+      this.pendingOutput.length = 0;
+      this.emitExitIfReady();
+    }
+  }
+
+  private emitExitIfReady() {
+    if (!this.exitPending) return;
+    if (this.pendingOutput.length > 0 || this.batcherFinishDepth > 0) return;
+    this.exitPending = false;
+    this.emit('exit');
+  }
+
+  private finishBatcher(batcher: DataBatcher | null, message = '') {
+    if (!batcher) return;
+    this.batcherFinishDepth++;
+    try {
+      batcher.finish(message);
+    } finally {
+      this.batcherFinishDepth--;
+      this.emitExitIfReady();
+    }
+  }
+
   private finishPtyOutput() {
     this.ended = true;
-    this.batcher?.flush();
-    this.emit('exit');
+    this.finishBatcher(this.batcher);
+    this.exitPending = true;
+    this.emitExitIfReady();
   }
 
   exit() {
@@ -197,7 +246,7 @@ export default class Session extends EventEmitter {
   destroy() {
     if (this.ended) return;
     this.ended = true;
-    this.batcher?.flush();
+    this.finishBatcher(this.batcher);
     if (this.pty) {
       try {
         this.pty.kill();
@@ -207,6 +256,7 @@ export default class Session extends EventEmitter {
     } else {
       console.warn('Warning: Attempted to destroy a session with no pty');
     }
-    this.emit('exit');
+    this.exitPending = true;
+    this.emitExitIfReady();
   }
 }

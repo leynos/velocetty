@@ -13,6 +13,7 @@ cd "$repo_root"
 readonly list_file='LemmaScript-files.txt'
 readonly max_timeout_seconds=60
 readonly policy_source='app/config/keybindings-policy.ts'
+readonly session_batch_policy_source='app/session-batch-policy.dfy'
 readonly expected_dafny_prefix='4.11.'
 readonly lsc_bin='node_modules/.bin/lsc'
 # The admitted axioms, matched exactly so a forbidden construct cannot hide on
@@ -111,6 +112,11 @@ validate_entries() {
   fi
 }
 
+validate_session_batch_policy_source() {
+  [[ -f "$session_batch_policy_source" ]] ||
+    fail "Missing standalone Dafny proof source '${session_batch_policy_source}'."
+}
+
 check_generated_artefacts_are_current() {
   local source generated
   while IFS= read -r source; do
@@ -148,11 +154,13 @@ scan_for_trust_constructs() {
   ' "$file"
 }
 
-# Prints the hand-authored and generated Dafny file of every listed source.
+# Prints the standalone Dafny model and the hand-authored/generated files of
+# every listed LemmaScript source.
 #
-# The list is authoritative: a proof may live outside `app/config`, and deriving
-# the scan targets from it means a listed proof cannot be verified while
-# escaping the trust-construct scan.
+# The list is authoritative for LemmaScript sources: a proof may live outside
+# `app/config`, and deriving the scan targets from it means a listed proof
+# cannot be verified while escaping the trust-construct scan. The standalone
+# model is added because it has no TypeScript source in the list.
 list_proof_artefacts() {
   local entry source base candidate
   while IFS= read -r entry; do
@@ -164,6 +172,7 @@ list_proof_artefacts() {
       fi
     done
   done < <(read_entries)
+  printf '%s\n' "$session_batch_policy_source"
 }
 
 check_forbidden_trust_constructs() {
@@ -220,6 +229,25 @@ run_verification() {
     fail "Only ${summaries} verifier summaries for ${expected} listed sources; not every proof ran."
 }
 
+run_session_batch_policy_verification() {
+  local output counts count
+  if ! output="$(dafny verify "$session_batch_policy_source" 2>&1)"; then
+    printf '%s\n' "$output" >&2
+    fail "Dafny verification failed for '${session_batch_policy_source}'."
+  fi
+  printf '%s\n' "$output"
+
+  counts="$(printf '%s\n' "$output" |
+    grep -oE 'finished with [0-9]+ verified, 0 errors' |
+    sed -E 's/^finished with ([0-9]+) verified, 0 errors$/\1/' || true)"
+  [[ -n "$counts" ]] ||
+    fail "Dafny output did not report a successful verifier summary for '${session_batch_policy_source}'."
+  while IFS= read -r count; do
+    [[ -n "$count" ]] || continue
+    ((count > 0)) || fail "Dafny verified no programs in '${session_batch_policy_source}'."
+  done <<<"$counts"
+}
+
 # `lsc check` rewrites each `.dfy.gen` without the module header the shipped
 # artefact carries. Regenerate through the wrapper afterwards, so a green run
 # leaves the worktree as it found it and the next diff stays meaningful.
@@ -235,9 +263,11 @@ main() {
   require_solver
   require_lsc
   validate_entries
+  validate_session_batch_policy_source
   check_generated_artefacts_are_current
   check_forbidden_trust_constructs
   run_verification
+  run_session_batch_policy_verification
   restore_generated_artefacts
 }
 

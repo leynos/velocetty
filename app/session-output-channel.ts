@@ -6,6 +6,7 @@ import type {OffsetDecision} from './utils/offset-policy';
 export type SessionOutputChannelPorts = {
   setPaused: (paused: boolean) => void;
   flush: () => void;
+  afterDelivery?: ((ready: () => void) => void) | undefined;
   emitBarrier: (token: number, bytes: number) => void;
   reportTransition: (transition: OutputFlowTransition, state: OutputFlowState) => void;
 };
@@ -49,7 +50,13 @@ export class SessionOutputChannel {
     if (!this.isOpen()) return false;
     this.ports.flush();
     if (!this.isOpen()) return false;
-    this.ports.emitBarrier(token, this.flow.produced);
+    // A nested flush may have queued frames behind the listener requesting
+    // restore. Sample the offset only when those frames have been delivered.
+    const emit = () => {
+      if (this.isOpen()) this.ports.emitBarrier(token, this.flow.produced);
+    };
+    if (this.ports.afterDelivery) this.ports.afterDelivery(emit);
+    else emit();
     return true;
   }
 
