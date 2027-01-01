@@ -90,6 +90,20 @@ The `hyper` launcher on `PATH` is the plugin command-line interface, not the
 application: its `--help` lists CLI commands, and `-v` selects its verbose
 mode, so none of the three arguments reaches the report.
 
+### Installing plugins on Windows
+
+Velocetty checks `BUN_PATH` for a drive-qualified path to an existing
+executable, such as `C:\Tools\bun.exe`. If the override is absent or invalid,
+Velocetty tries its bundled `bun.exe`. It never looks up a bare `bun` on `PATH`
+for Windows plugin installation.
+
+If neither executable is available, plugin installation is disabled. Restore
+the bundled runtime or set `BUN_PATH` to the full path of a trusted Bun
+executable, then restart Velocetty and retry the installation.
+
+For upgrades, see the
+[Windows plugin runtime migration note](migration-windows-plugin-runtime.md).
+
 ### Moving an existing configuration
 
 1. Quit Velocetty.

@@ -73,3 +73,40 @@ test('matches the source layout the build copies into the app root', () => {
 
   expect(missingAssets).toEqual([]);
 });
+
+test('the default installer runs the selected executable and skips missing Windows runtimes', () => {
+  // Isolate the paths singleton and process stub from concurrent tests.
+  const script = `
+    import cp from 'node:child_process';
+    import {registerElectronMock, getElectronMock} from './test/testUtils/electron-path';
+    registerElectronMock();
+    getElectronMock().app.getAppPath = () => process.env.FIXTURE_ROOT;
+    const launches = [];
+    cp.execFile = (file, args, options, done) => {
+      launches.push(file);
+      done(null, '', '');
+    };
+    const {bun} = await import('./app/config/paths');
+    const {install} = await import('./app/plugins/install');
+    const error = await new Promise(resolve => install(resolve));
+    console.log(JSON.stringify({runtime: bun ?? null, launches, disabled: Boolean(error)}));
+  `;
+  const root = path.join(repositoryRoot, 'test', 'fixtures', 'absent-runtime', 'app');
+  const overrides = [process.execPath];
+  if (process.platform === 'win32') overrides.push(path.join(root, 'missing.exe'));
+  for (const override of overrides) {
+    const child = Bun.spawnSync([process.execPath, '-e', script], {
+      cwd: repositoryRoot,
+      env: {...process.env, BUN_PATH: override, FIXTURE_ROOT: root}
+    });
+    expect(child.exitCode).toBe(0);
+    const available = override === process.execPath;
+    expect(child.stdout.toString().trim().split('\n').at(-1)).toBe(
+      JSON.stringify({
+        runtime: available ? override : null,
+        launches: available ? [override] : [],
+        disabled: !available
+      })
+    );
+  }
+});

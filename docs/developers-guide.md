@@ -19,6 +19,11 @@ must follow locally.
 ## Tooling expectations
 
 - Use Bun for JavaScript and TypeScript scripts.
+- On Windows, set `BUN_PATH` to a fully qualified drive path to a trusted
+  `bun.exe` when developing without a bundled runtime. An absent or invalid
+  override falls back to the bundled executable. If both are unavailable,
+  plugin installation reports an error. Starting the app no longer probes the
+  shell or searches the working directory for Bun.
 - Prefer Makefile targets for validation commands.
 - Use `tsgo` (`@typescript/native-preview`) for TypeScript compilation and
   type-checking tasks.
@@ -454,6 +459,15 @@ wires them together.
   import. `exportKeybindings` is a query: it reads through `peek()`, adding no
   read span and no warning, and returns the stored text unchanged rather than
   re-serializing it.
+- **`resolvePluginRuntime`** (`app/config/plugin-runtime.ts`) takes `platform`,
+  `override`, `bundled`, and an `available` predicate from
+  `app/config/paths.ts`. It tries the override before the bundled binary. On
+  Windows it probes only drive-qualified absolute paths ending in `.exe`. If
+  both fail, it returns `undefined` on Windows and `bun` elsewhere. The
+  installer in `app/plugins/install.ts` reports a missing runtime before
+  queueing a process. Its `InstallPorts` supply the runtime, plugin and cache
+  directories, and the asynchronous `execFile` adapter. Arguments are passed
+  separately.
 - **`resolveConfigLocations`** (`app/config/config-tree.ts`): the pure selector
   behind `paths.ts`. It takes the platform, the environment paths, the
   development override, and the `probe` and `sameFile` predicates, and returns
