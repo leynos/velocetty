@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import path from 'node:path';
 
 import {initialize as remoteInitialize} from '@electron/remote/main';
-import {app, BrowserWindow, Menu, screen, session} from 'electron';
+import {app, BrowserWindow, ipcMain, Menu, screen, session} from 'electron';
 import isDev from 'electron-is-dev';
 import {gitDescribe} from 'git-describe';
 import parseUrl from 'parse-url';
@@ -15,6 +15,10 @@ import * as config from './config';
 import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import * as AppMenu from './menus/menu';
 import * as plugins from './plugins';
+import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
+import {registerPluginCssReader, createPluginCssReaders, windowCssCommands} from './plugin-css-composition';
+import {initializePluginCssBeforeFirstWindow} from './plugin-css-lifecycle';
+import notify from './notify';
 import {getGoldenPathNotificationMessage} from './runtime/golden-path-message';
 import {newWindow} from './ui/window';
 import {BackpressureDiagnostics} from './runtime/output-diagnostics';
@@ -54,13 +58,21 @@ type VelocettyRuntimeGlobal = typeof globalThis & VelocettyRuntimeGlobals;
 
 // Register before any window loads so renderers can paste from first paint.
 registerClipboardIpcHandlers();
+const {advice: pluginCssAdvice, read: readPluginCss} = createPluginCssReaders({
+  reporter: createCustomCssAdvisoryReporter(),
+  now: () => performance.now(),
+  record: (record) => console.debug('[plugin-css] inspection', record)
+});
+plugins.bindPluginCssReader(readPluginCss);
+const inspectPluginCss = () => pluginCssAdvice.inspect(plugins.pluginCssPorts(notify));
+registerPluginCssReader(ipcMain, readPluginCss);
 
 /** The one log adapter for the settings service, so every bounded line reaches the same sink. */
 const logSettingsLine = (message: string): void => console.error(message);
 
 // expose to plugins
 app.config = config;
-app.plugins = plugins;
+app.plugins = {...plugins, ...windowCssCommands(plugins, inspectPluginCss, readPluginCss)};
 app.getWindows = () => new Set(windowSet); // return a clone
 
 // function to retrieve the last focused window in windowSet;
@@ -195,6 +207,23 @@ function configureSettingsRuntime(fileSystem: ConfigFileSystemPort): void {
       writerRuntime: configWriterRuntime
     })
   );
+}
+
+function initializeWindows(createWindow: NonNullable<typeof app.createWindow>, makeMenu: () => void) {
+  initializePluginCssBeforeFirstWindow({
+    app,
+    createWindow,
+    inspectPluginCss,
+    registerWindowLifecycle: () => registerWindowLifecycle(createWindow),
+    onApp: () => plugins.onApp(app),
+    makeMenu,
+    subscribeToPluginChanges: () => plugins.subscribe(plugins.onApp.bind(undefined, app)),
+    startCssInspection: () => pluginCssAdvice.start(plugins.pluginCssPorts(notify)),
+    subscribeToConfigChanges: () => config.subscribe(makeMenu),
+    createInitialWindow: () => {
+      createWindow();
+    }
+  });
 }
 
 /** Preserves dock activation and platform-specific application closure. Example: registerWindowLifecycle(createWindow). */
@@ -383,14 +412,6 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
         const commands = createReloadableDispatcher(buildCommandTable());
         const execCommand = commands.dispatch;
 
-        // when opening create a new window
-        createWindow();
-
-        // expose to plugins
-        app.createWindow = createWindow;
-
-        registerWindowLifecycle(createWindow);
-
         const makeMenu = () => {
           // Rebuild the table first: the menu below is built from the current
           // profiles, so each `window:new:<profile>` entry it adds must already
@@ -403,10 +424,7 @@ export const startMainProcess = ({markerSink, fileSystem}: StartMainProcessOptio
           Menu.setApplicationMenu(AppMenu.buildMenu(menu));
         };
 
-        plugins.onApp(app);
-        makeMenu();
-        plugins.subscribe(plugins.onApp.bind(undefined, app));
-        config.subscribe(makeMenu);
+        initializeWindows(createWindow, makeMenu);
         configureProtocolClient();
       })
       .catch((error) => {

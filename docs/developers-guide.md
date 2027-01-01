@@ -67,8 +67,9 @@ build leg without changing the product's cross-platform toolchain matrix.
   compose PostCSS transforms before CSS module scoping so shared token imports
   remain stable.
 - Preserve legacy global selectors only when an upstream plugin path depends on
-  them, such as `:global(.tabs_list)` in `tabs.module.css`; document every new
-  compatibility class at usage site.
+  them. Follow
+  [ADR 012](adrs/adr-0012-renderer-csp-and-custom-css-compatibility.md) and
+  document every new compatibility class at usage site.
 - Centralize reusable token values in component-level custom properties
   (for example `--search-*`, `--tab-*`, `--header-*`) and avoid magic literals
   in `.module.css` declarations.
@@ -490,6 +491,79 @@ The `CustomCssNotifier` port accepts a title and body. Extend the policy and
 reporter together for new findings and reuse this port. Keep Electron out of
 both modules. Run `bun test --isolate test/unit/term-css-warning*.test.ts` to
 check the policy, generated histories and start-up and reload wiring.
+
+### Retired CSS selectors and plug-in warnings
+
+The `app/config/custom-css/` modules share a lexical scanner and a registry.
+`css-class-tokens.ts` identifies dot-prefixed names in UTF-16 source order. It
+skips comments, quoted strings and URL contents. It can flag a declaration
+value that resembles a selector and miss escaped or dynamically assembled
+names. The hand-extended Dafny proof in `css-class-tokens.dfy` accompanies the
+generated `css-class-tokens.dfy.gen`. Run `make proofs-fresh` to check
+generation and `make prove` to check the proofs. The `css-class-tokens` unit
+and property suites exercise lexical examples and the scanner specification.
+
+`retired-style-hooks.ts` owns `SUPPORTED_STYLE_HOOKS` and
+`RETIRED_STYLE_HOOKS`. When retiring or supporting a selector, update both
+registries as appropriate, their migration guidance, the users' guide and the
+`retired-style-hooks` unit and property tests. Keep generated class names out
+of both registries. `hook-advice.ts` collects root and profile findings.
+`createCustomCssAdvisoryReporter` in `advisory-reporter.ts` returns advice when
+findings change. Its `reportConfig`, `reportLegacy` and `reportPluginHooks`
+methods return structured decisions. Startup and reload supply the applied
+configuration. Legacy selectors have an independent suppression key, so a new
+retired selector cannot repeat an unchanged legacy warning. The configuration
+and plug-in adapters call `renderCustomCssAdvisory` and deliver notifications.
+The `custom-css-advisory-reporter` tests check messages and suppression.
+
+`app/plugin-css-composition.ts` creates one inspection service. The remote
+module exports its reader directly. Startup binds that same reader to IPC and
+the window commands. A pending snapshot rejects a premature query. An early
+window triggers inspection before creation. After initialization, the lifecycle
+in `app/plugin-css-lifecycle.ts` starts regular inspection and restores the
+normal window factory. With ports from `app/plugin-css-ports.ts`, the command in
+`app/plugin-css-advice.ts` applies decorators in load order to a fresh copy of
+each profile at start-up and on configuration or plug-in reload. A plug-in
+warning covers newly introduced names absent from the undecorated profile. The
+inspector matches trimmed fragments once each, ignoring comments. A closing
+brace ends a fragment. A semicolon or opening brace also ends an at-rule
+header, so adding a layer before an unchanged selector does not transfer
+ownership. Replacing a red rule with a blue one or appending a duplicate counts
+as a new contribution. This is a lexical comparison. Whitespace runs outside
+literals collapse to one space. Layout around braces, commas and semicolons and
+around declaration colons is ignored. Descendant combinators and quoted
+whitespace remain significant. The scanner still ignores tokens inside strings
+and comments. The reporter combines names across profiles before notifying. The
+`getDeprecatedConfig` query reads the snapshot without running decorators or
+sending notifications. Startup supplies the clock, logger and reporter to
+`createPluginCssReaders` in `app/plugin-css-composition.ts`. It registers the
+same reader with IPC and the remote module's single-use binding. Before the
+first inspection, a read throws `PluginCssPendingError` and an IPC invocation
+rejects. A failed remote read leaves loaded modules available. The renderer
+warns without exception details and retries on the next plug-in reload.
+
+`PluginCssReaderResult` distinguishes a pending read from a ready snapshot on
+both sides of the bridge. The IPC payload remains the ready findings map.
+`createPluginCssLifecycle` in `app/plugin-css-lifecycle.ts` owns reload
+subscriptions and metrics so the inspection can run without instrumentation.
+
+Each completed inspection emits a debug record with the trigger and duration in
+milliseconds. The process totals count inspections, failed decorators and
+retired hooks per plug-in. Repeated failures increment the counter again.
+Records omit names, CSS and exception text.
+
+Window hooks can enable CSS after initial inspection. The window command
+refreshes findings after `onWindowClass` and `onWindow`, including the
+`onWindow` call on each successful plug-in reload. Reads of decorated
+configuration cannot change the snapshot or send CSS warnings.
+
+`IpcCommands` in `shared/src/types/common.ts` and the schema in
+`lib/transport/ipc-schemas.ts` map each affected plug-in name to a `css` list
+and an optional `retiredHooks` list. `lib/utils/plugins.ts` passes the snapshot
+to `lib/utils/plugin-css-warnings.ts` for console reporting.
+`test/unit/plugin-css-advice.test.ts` exercises the loader, refresh command,
+query and renderer warnings. `test/e2e/custom-css-advice.e2e.test.ts` checks
+configuration warnings and supported hooks in Electron.
 
 ### Configuration health signals
 

@@ -208,7 +208,7 @@ export const createConfigWatchRuntime = (dependencies: ConfigWatchDependencies):
     // change who is notified while this dispatch is in progress.
     const subscribersToNotify = new Set(watchers);
     // A subscriber may throw or apply another configuration before returning.
-    reportConfigWarnings(dependencies);
+    reportConfigWarnings(dependencies, config.config);
     for (const {notify: notifySubscriber} of subscribersToNotify) {
       notifySubscriber();
     }

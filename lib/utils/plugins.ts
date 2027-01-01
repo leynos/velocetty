@@ -11,6 +11,7 @@
 // eslint-disable-next-line eslint-comments/disable-enable-pair
 /* eslint-disable @typescript-eslint/no-unsafe-return */
 import ChildProcess from 'node:child_process';
+import {reportPluginCss} from './plugin-css-warnings';
 import nodeModule, {createRequire} from 'node:module';
 import pathModule from 'node:path';
 
@@ -402,43 +403,44 @@ const getRuntimeRequire = (): NodeJS.Require => {
   return isRuntimeRequire(rendererRequire) ? rendererRequire : moduleRequire;
 };
 
-// SAFETY: Node exposes the internal loader on `node:module`; this wrapper preserves its call signature.
-const nodeModuleWithLoader = nodeModule as ModuleWithLoader;
-const originalLoad = nodeModuleWithLoader._load;
-nodeModuleWithLoader._load = function _load(path: string, parent?: NodeJS.Module | null, isMain?: boolean) {
-  // PLEASE NOTE: Code changes here, also need to be changed in
-  // app/plugins.js
-  switch (path) {
-    case 'react': {
+// Resolve lazily because plug-ins may import the renderer while its modules are loading.
+// Keep the compatibility paths aligned with the main process in app/plugins.ts.
+const compatibilityImports = new Map<string, () => ReturnType<ModuleLoader>>([
+  [
+    'react',
+    () => {
       console.warn('DEPRECATED: If your plugin requires `react`, it must bundle it as a dependency');
       return React;
     }
-    case 'react-dom': {
+  ],
+  [
+    'react-dom',
+    () => {
       console.warn('DEPRECATED: If your plugin requires `react-dom`, it must bundle it as a dependency');
       return ReactDOM;
     }
-    case 'hyper/component': {
+  ],
+  [
+    'hyper/component',
+    () => {
       console.warn(
         'DEPRECATED: If your plugin requires `hyper/component`, it must requires `react.PureComponent` instead and bundle `react` as a dependency'
       );
       return PureComponent;
     }
-    case 'hyper/notify': {
-      return notify;
-    }
-    case 'hyper/Notification': {
-      return Notification;
-    }
-    case 'hyper/decorate': {
-      return decorate;
-    }
-    case 'child_process': {
-      return process.platform === 'darwin' ? IPCChildProcess : ChildProcess;
-    }
-    default: {
-      return originalLoad.call(this, path, parent, isMain);
-    }
-  }
+  ],
+  ['hyper/notify', () => notify],
+  ['hyper/Notification', () => Notification],
+  ['hyper/decorate', () => decorate],
+  ['child_process', () => (process.platform === 'darwin' ? IPCChildProcess : ChildProcess)]
+]);
+
+// SAFETY: Node exposes the internal loader on `node:module`; this wrapper preserves its call signature.
+const nodeModuleWithLoader = nodeModule as ModuleWithLoader;
+const originalLoad = nodeModuleWithLoader._load;
+nodeModuleWithLoader._load = function _load(...args: Parameters<ModuleLoader>) {
+  const resolve = compatibilityImports.get(args[0]);
+  return resolve ? resolve() : originalLoad.apply(this, args);
 };
 
 const clearModulesCache = () => {
@@ -657,13 +659,7 @@ const loadModules = () => {
     return mod ? [mod] : [];
   });
 
-  const deprecatedPlugins = getRemotePlugins().getDeprecatedConfig();
-  Object.keys(deprecatedPlugins).forEach((name) => {
-    const {css} = deprecatedPlugins[name];
-    if (css.length > 0) {
-      console.warn(`Warning: "${name}" plugin uses some deprecated CSS classes (${css.join(', ')}).`);
-    }
-  });
+  reportPluginCss(() => getRemotePlugins().getDeprecatedConfig(), console.warn);
 };
 
 // Electron exposes `window.require` in the renderer. Keep importing reducers

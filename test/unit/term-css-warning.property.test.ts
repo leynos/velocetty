@@ -50,7 +50,7 @@ test('each reporter warns once per rising edge of its own configuration history'
       };
       const notified: string[] = [];
       for (const {source, config} of events) {
-        if (reporters[source].reportConfig(config).transition === 'warn') notified.push(source);
+        if (reporters[source].reportConfig(config) !== undefined) notified.push(source);
       }
       for (const key of ['first', 'second']) {
         const history = events.filter(({source}) => source === key).map(({config}) => config);
