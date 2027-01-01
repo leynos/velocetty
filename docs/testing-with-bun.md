@@ -665,9 +665,10 @@ end-to-end (E2E) strategy:
 
 CI policy:
 
-- Pull requests run the fast lane.
-- Deep lane runs on schedule, on manual `workflow_dispatch`, and on pushes to
-  `master` and `canary`.
+- Pull requests run the fast lane, the native window-state probe on macOS and
+  Windows, and the Linux deep lane's `renderer-css-fidelity` check under Xvfb.
+- The full deep lane runs on schedule, on manual `workflow_dispatch`, and on
+  pushes to `master` and `canary`.
 - Deep-lane failures on release branches are treated as release-blocking.
 - Failed deep-lane runs retain stdout/stderr logs, renderer console logs,
   screenshots, and traces.

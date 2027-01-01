@@ -205,6 +205,18 @@ jobs:
       - name: Run fast-lane E2E tests
         if: runner.os != 'Linux'
         run: bun run test:e2e:fast
+      - name: Observe native packaged chrome
+        if: always() && (runner.os == 'macOS' || runner.os == 'Windows')
+        run: bun test test/e2e-native/window-state.e2e.test.ts
+        env:
+          RUN_E2E: '1'
+      - name: Upload native chrome observations
+        if: always() && (runner.os == 'macOS' || runner.os == 'Windows')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: native-chrome-${{ matrix.os }}
+          path: test-results/native-chrome/**
+          if-no-files-found: warn
       - name: Install Linux E2E runtime deps
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-linux-e2e-runtime-deps
@@ -245,7 +257,6 @@ jobs:
           path: ./pr_num.txt
 
   e2e-deep-linux:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/master' || github.ref == 'refs/heads/canary'
     # Pinned, not `-latest`: this Playwright release has no Chromium build for
     # ubuntu26.04, and `ubuntu-latest` moved there. A pinned image also stops
     # the lane drifting under us for reasons unrelated to the application.
@@ -305,7 +316,14 @@ jobs:
         # actually received, and two `NODE_OPTIONS` experiments were
         # inconclusive because of it. As a normal step, `env:` reaches the
         # process by construction.
-        run: xvfb-run --auto-servernum bun run test:e2e:deep
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            # Reuse the packaged app, pinned runtime and Linux display for PRs.
+            bun run test:e2e:prepare
+            xvfb-run --auto-servernum -s '-screen 0 1280x1024x24' bun run test:e2e:deep:run renderer-css-fidelity
+          else
+            xvfb-run --auto-servernum -s '-screen 0 1280x1024x24' bun run test:e2e:deep
+          fi
         env:
           DEBUG: pw:browser*
           ELECTRON_ENABLE_LOGGING: '1'

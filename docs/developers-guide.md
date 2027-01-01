@@ -59,13 +59,19 @@ build leg without changing the product's cross-platform toolchain matrix.
   unrelated modules.
 - Prefer static imports for `.module.css` inside the renderer pipeline, and
   keep them co-located with the component that owns the styles.
-- For PostCSS + Tailwind + daisyUI integration, keep Tailwind entrypoints in
-  `tailwind.config.ts` and preserve existing variable pipelines in `tokens/` and
-  `src/` style exports where still used.
+- Keep the Tailwind v4 entry point in `lib/tailwind.css`. Its
+  `@import "tailwindcss";` loads the framework. The build reads
+  `postcss.config.mjs` to load `@tailwindcss/postcss`.
 - In esbuild, keep renderer loaders split between
   `'.module.css': 'local-css'` and `'.css': 'css'`, and ensure `plugins`
   compose PostCSS transforms before CSS module scoping so shared token imports
-  remain stable.
+  remain stable. The renderer build awaits the PostCSS handler and restores
+  `local-css` after it transforms a CSS Module; otherwise the generated class
+  map disappears from JavaScript imports.
+- Tailwind v4 runs through `@tailwindcss/postcss`. A CSS Module using `@apply`
+  must begin with `@reference "tailwindcss";` so Tailwind can resolve utility
+  definitions without emitting a second global stylesheet. Check the emitted
+  `dist/app/renderer/bundle.css` for unresolved at-rules before packaging.
 - Preserve legacy global selectors only when an upstream plugin path depends on
   them, such as `:global(.tabs_list)` in `tabs.module.css`; document every new
   compatibility class at usage site.
@@ -1988,6 +1994,11 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- On macOS and Windows, CI also runs
+  `bun test test/e2e-native/window-state.e2e.test.ts` with `RUN_E2E=1`. Inspect
+  `test-results/native-chrome/` in the `native-chrome-<runner>` artefact for
+  focus, fullscreen, restoration and masked header captures. The upload runs
+  even after a failure, so the evidence may be partial.
 - Runs `test/e2e/terminal-restore.e2e.test.ts` with
   `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
   a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the
@@ -2071,8 +2082,15 @@ Deep lane (scheduled and release validation):
   output).
 - Retains full diagnostics on failures:
   stdout/stderr logs, renderer console logs, screenshots, and traces.
-- Runs in CI on Linux for scheduled checks, manual `workflow_dispatch`, and
-  pushes to `master` and `canary`.
+- On pull requests, the Linux job runs only the packaged CSS fidelity check.
+  Run `bun run test:e2e:prepare`, then run
+  `bun run test:e2e:deep:run renderer-css-fidelity` under `xvfb-run` with a
+  1280 × 1024, 24-bit display. The check includes the notification badge,
+  search typography, corner radii, keyboard focus and divider geometry. For
+  pixel comparisons, account for renderer zoom when converting CSS coordinates
+  to full-window image coordinates.
+- The full Linux suite runs on schedule, on manual `workflow_dispatch`, and
+  on pushes to `master` and `canary`.
 - Deep-lane failures on `master` and `canary` are release-blocking.
 
 For screen readers: The following sequence diagram shows fast-lane execution,

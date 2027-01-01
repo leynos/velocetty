@@ -26,7 +26,7 @@ import * as styles from './hyper.module.css';
 
 const isMac = /Mac/.test(navigator.userAgent);
 
-const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedRef<HTMLDivElement>) {
+function useTerminalBindings(props: HyperProps) {
   const terms = useRef<Terms | null>(null);
   const bundle = useDispatcherBundle();
   useDispatcherKeybindings(bundle, props.lastConfigUpdate);
@@ -61,12 +61,18 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
     };
   };
 
+  return onTermsRef;
+}
+
+const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedRef<HTMLDivElement>) {
+  const onTermsRef = useTerminalBindings(props);
   const {isMac: isMac_, customCSS, uiFontFamily, borderColor, maximized, fullScreen} = props;
 
+  const chrome: React.CSSProperties & {'--notification-font': string} = {'--notification-font': uiFontFamily};
   const borderWidth = isMac_ ? '' : `${maximized ? '0' : '1'}px`;
   stylis.set({prefix: false});
   return (
-    <div id="hyper" ref={ref}>
+    <div id="hyper" ref={ref} style={chrome}>
       <div
         style={{fontFamily: uiFontFamily, borderColor, borderWidth}}
         className={`${styles.hyperMain} ${isMac_ ? styles.hyperMainRounded : ''} ${fullScreen ? 'fullScreen' : ''}`}
