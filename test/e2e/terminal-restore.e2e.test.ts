@@ -7,15 +7,16 @@ import path from 'node:path';
 
 import {expect, test} from 'bun:test';
 import {_electron} from 'playwright';
-import type {ElectronApplication, Page} from 'playwright';
+import type {ConsoleMessage, ElectronApplication, Page} from 'playwright';
 import fs from 'fs-extra';
+import {OUTPUT_LOG_INTERVAL_MS} from '../../app/runtime/output-diagnostics';
 import {
   createIsolatedE2EEnvironment,
   resolveLaunchConfig,
   waitForRendererReady,
   withTimeout
 } from './electron-e2e-helpers';
-import {capture, waitForCondition} from './terminal-restore-probe';
+import {capture, createSummaryWindowProbe, waitForCondition} from './terminal-restore-probe';
 
 const shouldRun = process.env.RUN_E2E === '1' && process.platform !== 'win32';
 const restoreTest = shouldRun ? test : test.skip;
@@ -65,12 +66,141 @@ const closePackagedApp = async (app: ElectronApplication) => {
   }
 };
 
-const watchOutputTransitions = (page: Page) => {
+const mainSummaryCounters = [
+  'pauses',
+  'resumes',
+  'reapplies',
+  'invalidPayloads',
+  'outOfRangeAcks',
+  'suppressedInfoLogs',
+  'suppressedWarningLogs',
+  'suppressedBarrierSpans'
+] as const;
+type MainCounters = Record<(typeof mainSummaryCounters)[number], number>;
+
+type TerminalOutputLog = {
+  kind?: string;
+  transition?: string;
+  category?: string;
+  operation?: string;
+  outcome?: string;
+  latencyMs?: number;
+  outcomes?: {revealed: number; timeout: number; closed: number};
+  latency?: {count: number; totalMs: number; maxMs: number};
+} & Partial<MainCounters>;
+
+const captureOutputLog = (message: ConsoleMessage, eventCaptures: Array<Promise<TerminalOutputLog>>) => {
+  if (!message.text().startsWith('[terminal-output]')) return false;
+  const eventHandle = message.args()[1];
+  eventCaptures.push(
+    eventHandle.jsonValue().then((event) => {
+      // SAFETY: both terminal-output loggers pass their event as the second console argument.
+      return event as TerminalOutputLog;
+    })
+  );
+  return true;
+};
+
+const watchRendererOutputLogs = (page: Page) => {
   let count = 0;
+  const eventCaptures: Array<Promise<TerminalOutputLog>> = [];
   page.on('console', (message) => {
-    if (message.text().startsWith('[terminal-output]')) count += 1;
+    if (captureOutputLog(message, eventCaptures)) count += 1;
   });
-  return () => count;
+  return {
+    count: () => count,
+    read: () => Promise.all(eventCaptures)
+  };
+};
+
+const watchMainOutputLogs = (app: ElectronApplication) => {
+  const eventCaptures: Array<Promise<TerminalOutputLog>> = [];
+  app.on('console', (message) => captureOutputLog(message, eventCaptures));
+  return {read: () => Promise.all(eventCaptures)};
+};
+
+const initialRestoreModel = () => ({
+  outcomes: {revealed: 0, timeout: 0, closed: 0},
+  latency: {count: 0, totalMs: 0, maxMs: 0}
+});
+function recordOutcome(rendererModel: ReturnType<typeof initialRestoreModel>, event: TerminalOutputLog) {
+  switch (event.kind) {
+    case 'revealed':
+    case 'timeout':
+    case 'closed': {
+      break;
+    }
+    default: {
+      return;
+    }
+  }
+
+  rendererModel.outcomes[event.kind] += 1;
+  if (event.kind !== 'closed') {
+    const latencyMs = Number.isFinite(event.latencyMs)
+      ? Math.min(Number.MAX_SAFE_INTEGER, Math.max(event.latencyMs ?? 0, 0))
+      : 0;
+    rendererModel.latency.count += 1;
+    rendererModel.latency.totalMs = Math.min(Number.MAX_SAFE_INTEGER, rendererModel.latency.totalMs + latencyMs);
+    rendererModel.latency.maxMs = Math.max(rendererModel.latency.maxMs, latencyMs);
+  }
+}
+
+type MainSummaryLog = TerminalOutputLog & MainCounters & {kind: 'summary'};
+
+const isMainSummary = (event: TerminalOutputLog): event is MainSummaryLog =>
+  event.kind === 'summary' && mainSummaryCounters.every((counter) => Number.isSafeInteger(event[counter]));
+
+const isSuccessfulBarrier = (event: TerminalOutputLog) =>
+  event.operation === 'session-output-barrier' && event.outcome === 'barrier-emitted';
+
+const assertMainSummaryMatchesTrace = (event: MainSummaryLog, priorEvents: TerminalOutputLog[]) => {
+  const visibleInfoEvents = priorEvents.filter(
+    (prior) => prior.transition === 'paused' || prior.transition === 'resumed'
+  );
+  const visibleReapplications = priorEvents.filter((prior) => prior.transition === 'reapplied');
+  const visibleWarnings = priorEvents.filter(
+    (prior) => prior.category === 'invalid-payload' || prior.category === 'out-of-range-ack'
+  );
+  expect(event.pauses + event.resumes).toBe(visibleInfoEvents.length + event.suppressedInfoLogs);
+  expect(event.reapplies).toBe(visibleReapplications.length);
+  expect(event.invalidPayloads + event.outOfRangeAcks).toBe(visibleWarnings.length + event.suppressedWarningLogs);
+  expect(Number.isSafeInteger(event.suppressedBarrierSpans)).toBe(true);
+  expect(event.suppressedBarrierSpans).toBeGreaterThanOrEqual(0);
+};
+
+const assertRendererTelemetryMatchesTrace = (rendererEvents: TerminalOutputLog[]) => {
+  const rendererModel = initialRestoreModel();
+  const rendererSummaryCount = rendererEvents.filter((event) => event.kind === 'summary').length;
+  expect(rendererSummaryCount).toBeGreaterThan(0);
+
+  rendererEvents.forEach((event) => {
+    recordOutcome(rendererModel, event);
+    if (event.kind !== 'summary') return;
+    expect(event.outcomes).toEqual(rendererModel.outcomes);
+    expect(event.latency).toEqual(rendererModel.latency);
+  });
+};
+
+const assertMainTelemetryMatchesTrace = (mainEvents: TerminalOutputLog[]) => {
+  const barrierIndex = mainEvents.findIndex((event) => isSuccessfulBarrier(event));
+  expect(barrierIndex).toBeGreaterThanOrEqual(0);
+
+  const summaries = mainEvents.flatMap((event, index) =>
+    isMainSummary(event) ? [{event, priorEvents: mainEvents.slice(0, index)}] : []
+  );
+  expect(summaries.length).toBeGreaterThan(0);
+  summaries.forEach(({event, priorEvents}) => assertMainSummaryMatchesTrace(event, priorEvents));
+  expect(summaries.some(({priorEvents}) => priorEvents.some((event) => isSuccessfulBarrier(event)))).toBe(true);
+};
+
+const assertPackagedTelemetryMatchesTrace = async (
+  rendererLogs: ReturnType<typeof watchRendererOutputLogs>,
+  mainLogs: ReturnType<typeof watchMainOutputLogs>
+) => {
+  const [rendererEvents, mainEvents] = await Promise.all([rendererLogs.read(), mainLogs.read()]);
+  assertRendererTelemetryMatchesTrace(rendererEvents);
+  assertMainTelemetryMatchesTrace(mainEvents);
 };
 
 const startCounterFixture = async (page: Page) => {
@@ -210,19 +340,29 @@ const assertRestoredOutput = async (
   expect(readTransitionCount()).toBeGreaterThan(transitionsBeforeRestore);
 };
 
-const runRestoreScenario = async (
-  page: Page,
-  isolatedHome: string,
-  surface: RestoreSurface,
-  readTransitionCount: () => number
-) => {
+type RestoreScenario = {
+  page: Page;
+  isolatedHome: string;
+  surface: RestoreSurface;
+  rendererLogs: ReturnType<typeof watchRendererOutputLogs>;
+  mainLogs: ReturnType<typeof watchMainOutputLogs>;
+};
+
+const runRestoreScenario = async ({page, isolatedHome, surface, rendererLogs, mainLogs}: RestoreScenario) => {
   await waitForRendererReady(page, 20_000);
   expect(await page.evaluate(() => process.env.VELOCETTY_OUTPUT_DEBUG ?? '')).toBe('1');
   await startCounterFixture(page);
   await switchAwayAndProduceWhileInactive(page, isolatedHome, surface);
-  const transitionsBeforeRestore = await switchBackToOriginal(page, surface, readTransitionCount);
+  // A late pause can restart the summary rate limit while the producer is active.
+  await waitForCondition(
+    createSummaryWindowProbe(mainLogs.read, OUTPUT_LOG_INTERVAL_MS),
+    5000,
+    'Main summaries did not settle before the restore barrier.'
+  );
+  const transitionsBeforeRestore = await switchBackToOriginal(page, surface, rendererLogs.count);
   const inputStartedAt = await typeInputDuringRestore(page);
-  await assertRestoredOutput(page, inputStartedAt, transitionsBeforeRestore, readTransitionCount);
+  await assertRestoredOutput(page, inputStartedAt, transitionsBeforeRestore, rendererLogs.count);
+  await assertPackagedTelemetryMatchesTrace(rendererLogs, mainLogs);
 };
 
 for (const surface of restoreSurfaces) {
@@ -233,9 +373,10 @@ for (const surface of restoreSurfaces) {
       let app: ElectronApplication | undefined;
       try {
         app = await launchPackagedApp(isolated);
+        const mainLogs = watchMainOutputLogs(app);
         const page = await app.firstWindow({timeout: 10_000});
-        const readTransitionCount = watchOutputTransitions(page);
-        await runRestoreScenario(page, isolated.tempHome, surface, readTransitionCount);
+        const rendererLogs = watchRendererOutputLogs(page);
+        await runRestoreScenario({page, isolatedHome: isolated.tempHome, surface, rendererLogs, mainLogs});
       } finally {
         try {
           if (app) await closePackagedApp(app);

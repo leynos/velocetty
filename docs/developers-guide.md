@@ -1215,7 +1215,7 @@ the default export. The renderer validates offsets with `isOutputByteOffset` in
 `lib/utils/output-byte-offset.ts`. Batching, IPC and renderer progress count
 decoded source text with `shared/src/utf8-byte-length.ts`. Run
 `bun bin/sync-output-runtime.ts` after changing that source or its accounting
-helper. The standalone app cannot resolve shared aliases at runtime. Its four
+helper. The standalone app cannot resolve shared aliases at runtime. Its six
 generated files under `app/utils` are compared byte for byte in the tests.
 
 The main output channel and renderer parser keep separate byte counters.
@@ -1295,6 +1295,66 @@ model in `app/session-batch-policy.dfy`. The length model assumes sequential
 callbacks, reliable cancellation flags and decoded lengths supplied by the
 adapter. Tests cover the decoder and scheduler. The model counts terminal
 drains, which may flush a preceding batch before publishing the final tail.
+
+The common policy has one TypeScript owner in `shared/src/metric-range.ts` and
+`shared/src/telemetry-policy.ts`. The generated `app/utils/` copies provide the
+CommonJS main-process build boundary and have a freshness check. The production
+consumers are `BackpressureMetrics` in `app/runtime/output-diagnostics.ts`,
+`RestoreMetrics` and `RestoreLogger` in `lib/utils/restore-metrics.ts` and
+`lib/utils/restore-logger.ts`, plus the PTY batcher and renderer timing reports
+that consume the shared thresholds. The adapters still own clocks, timestamp
+windows, queues, event names and IPC. Transport offsets still require exact
+addition through the separate `shared/src/offset-policy.ts`; metric saturation
+must not be reused for them.
+
+Non-finite observations become zero. Finite timings retain fractions up to the
+safe integer ceiling. Counts saturate there.
+`test/unit/runtime-telemetry-main-parity.test.ts` compares each generated event
+trace with an independent numeric model, including consumer states seeded near
+the saturation boundary. The packaged terminal-restore E2E checks the compiled
+main and renderer summaries against their emitted event trace. It covers normal
+packaged observations; the fractional, non-finite and near-ceiling cases are
+exercised against the source consumers by the property tests.
+
+Run `dafny verify shared/src/metric-range.dfy` for integer bounds,
+monotonicity, idempotence and counter saturation. The adapter property tests
+exercise fractional and non-finite values. The Dafny model covers integers in
+the safe range; it does not model IEEE-754 finite doubles or prove the
+`Number.isFinite` wrapper. The JavaScript property tests are executable
+evidence for fractional values and special numbers, not a formal proof of that
+correspondence. Keep this finite-double boundary open in the #356 verification
+tracker.
+
+The synthetic frame benchmark passed with 1200 frames, 1200 input samples and
+12.3 ms p95 latency. Changing the interval to 17 ms failed the independent
+renderer threshold test. The proof workflow also verifies the handwritten
+integer lemmas directly with Dafny.
+
+The
+[integrated comparison](evidence/issue-360/replay.md#integrated-restore-ordering)
+uses #396 at `82cb01e4` and the merged #398 tree `6206a5e7`. Pinned and rapid
+terminal output agreed in all four modes. Only the baseline reported an unowned
+WebGL registration after the over-pool split closed. Keep that intermittent
+discrepancy separate from the output comparison.
+
+The [paired replay reports](evidence/issue-360/replay.json.gz) compare the #359
+baseline at `12ea1cdd` and the #360 application tree `7bc66ade` using #318's
+driver at `f0dedce1`. The [replay provenance](evidence/issue-360/replay.md)
+records the exact candidate tree, archive digest and launch commands. Each
+Electron development build ran the pinned 147-byte trace and the 447-byte rapid
+synchronized redraw from #340 under Xvfb with software WebGL. Both passed
+visible, hidden, minimized and over-pool cases. The four visible checkpoints
+agreed on cell state, grid, buffer, cursor, scrollback and image digest. Each
+rapid comparison matched parser text and image, and the rapid image digests
+agreed across builds. To inspect the raw reports, decompress the JSON and
+compare `baseline` and `candidate`, each containing `pinned` and `rapid` by
+mode.
+
+The first baseline hidden trial exceeded the writer timing limit by 0.31 ms
+under concurrent build load. The repeat passed at the original tolerance. These
+single paired runs establish output parity only. Host contention precludes a
+latency conclusion. Keep long-run performance and soak qualification open in
+issue #356.
 
 The synchronous counter reuses an 8192-byte buffer per module. Each
 `TextEncoder.encodeInto` call supplies a number of UTF-16 code units consumed
@@ -1556,7 +1616,8 @@ evidence capture.
 - Override the output location with
   `bun run benchmark:pty-frame-timing -- --evidence-path /tmp/<name>.json`.
 - The benchmark verifies the current runtime batching contract from
-  `shared/src/constants/runtime-telemetry.ts` mirrored in
+  `shared/src/telemetry-policy.ts`, generated into
+  `app/utils/telemetry-policy.ts` and re-exported by
   `app/constants/runtime-telemetry.ts` (`PTY_BATCH_DURATION_MS = 16` and
   `PTY_BATCH_MAX_BYTES = 200 * 1024`) as used by `app/session-data-batcher.ts`.
 - Treat benchmark output as valid only when all checks are `true` and `passed`
@@ -1567,7 +1628,9 @@ evidence capture.
   in sync when adding or renaming metric fields.
 - Verify diagnostics after instrumentation changes via the About dialog output:
   keydown-to-send latency, send-to-write latency, frame timing, long-frame
-  counts, and PTY batching-parity status.
+  counts, and the active PTY batching thresholds. The independent numeric
+  requirements live in `test/unit/runtime-telemetry-main-parity.test.ts`;
+  comparing the displayed values to themselves would give false assurance.
 
 ## Tab decoration provider practice
 

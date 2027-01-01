@@ -1,12 +1,5 @@
 /** @file Renderer tracking state and runtime telemetry aggregation helpers. */
-import {
-  LONG_FRAME_THRESHOLD_MS,
-  PTY_BATCH_DURATION_MS,
-  PTY_BATCH_EXPECTED_DURATION_MS,
-  PTY_BATCH_EXPECTED_MAX_BYTES,
-  PTY_BATCH_MAX_BYTES,
-  hasPtyBatchThresholdParity
-} from '../constants/runtime-telemetry';
+import {LONG_FRAME_THRESHOLD_MS, PTY_BATCH_DURATION_MS, PTY_BATCH_MAX_BYTES} from '../constants/runtime-telemetry';
 import type {
   RendererFallbackReason,
   RendererRuntimeMetrics,
@@ -129,19 +122,11 @@ function recordInputSendToWriteLatency(uid: RendererUid, sampleMs: number) {
   inputSendToWriteLatencyByUid[uid] = metrics;
 }
 
-function getPtyBatchingThresholdMetrics(runtimeThresholds?: {durationMs: number; maxBytes: number}) {
-  const durationMs = runtimeThresholds?.durationMs ?? PTY_BATCH_DURATION_MS;
-  const maxBytes = runtimeThresholds?.maxBytes ?? PTY_BATCH_MAX_BYTES;
-  const parity =
-    runtimeThresholds === undefined
-      ? hasPtyBatchThresholdParity()
-      : durationMs === PTY_BATCH_EXPECTED_DURATION_MS && maxBytes === PTY_BATCH_EXPECTED_MAX_BYTES;
-
+function getPtyBatchingThresholdMetrics() {
   return {
-    durationMs,
-    maxBytes,
-    maxKilobytes: toKilobytes(maxBytes),
-    parity
+    durationMs: PTY_BATCH_DURATION_MS,
+    maxBytes: PTY_BATCH_MAX_BYTES,
+    maxKilobytes: toKilobytes(PTY_BATCH_MAX_BYTES)
   };
 }
 

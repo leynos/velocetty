@@ -1,4 +1,4 @@
-/** @file Exercise the app byte-counter generator outside the checkout. */
+/** @file Exercise the app output policy generator outside the checkout. */
 import {expect, test} from 'bun:test';
 import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -6,9 +6,16 @@ import path from 'node:path';
 
 const source = (name: string) => `export const fixture = '${name}';\n`;
 
-test('the runtime sync command refreshes all four app copies from shared sources', async () => {
+test('the runtime sync command refreshes all six app copies from shared sources', async () => {
   const cwd = await mkdtemp(path.join(tmpdir(), 'output-runtime-'));
-  const names = ['output-byte-accounting', 'utf8-byte-length', 'offset-policy', 'offset-admission'];
+  const names = [
+    'output-byte-accounting',
+    'utf8-byte-length',
+    'offset-policy',
+    'offset-admission',
+    'metric-range',
+    'telemetry-policy'
+  ];
   try {
     await mkdir(path.join(cwd, 'shared/src'), {recursive: true});
     await mkdir(path.join(cwd, 'app/utils'), {recursive: true});

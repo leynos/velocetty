@@ -73,5 +73,7 @@ jobs:
         run: bun install --frozen-lockfile --ignore-scripts
       - name: Verify proofs
         run: make proofs
+      - name: Verify telemetry order and saturation lemmas
+        run: dafny verify shared/src/metric-range.dfy
       - name: Check generated artefacts are current
         run: make proofs-fresh

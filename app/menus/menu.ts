@@ -110,9 +110,7 @@ export const createMenu = (
         })\n` +
         `PTY batching thresholds: ${batchingThresholdMetrics.durationMs}ms / ${
           batchingThresholdMetrics.maxKilobytes
-        }KB (${batchingThresholdMetrics.maxBytes} bytes); parity ${
-          batchingThresholdMetrics.parity ? 'ok' : 'mismatch'
-        }\n` +
+        }KB (${batchingThresholdMetrics.maxBytes} bytes)\n` +
         `Plugins: ${pluginList}\n\n` +
         'Created by Guillermo Rauch\nCopyright © 2022 Vercel, Inc.',
       buttons: [],
