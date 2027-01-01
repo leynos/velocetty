@@ -178,7 +178,9 @@ Scope notes:
   - [x] Success criteria: `bun install`, `make build`, `make check-fmt`,
     `make lint`, and `make test` pass with no direct styled-jsx bridge path.
 - [ ] 1.4.19. Close post-removal hardening tasks for security and compatibility.
-  Requires 1.4.18 and 9.2.4.
+  Requires 1.4.18. The maintainer waived the 9.2.4 prerequisite on
+  26 December 2026 in [#250](https://github.com/leynos/velocetty/pull/250).
+  Regression coverage remains a separate deliverable in #68.
   - [ ] Reassess Content Security Policy (CSP) constraints that were tied to
     inline style transform behaviour and document any remaining blocker.
   - [ ] Confirm plugin/custom CSS compatibility expectations and open tracking
