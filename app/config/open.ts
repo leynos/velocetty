@@ -1,11 +1,17 @@
-/** @file Opens the config file with platform-specific fallbacks. */
-import {exec} from 'node:child_process';
+/**
+ * @file Open the config file with platform-specific editor fallbacks.
+ *
+ * Select the associated editor or the Windows Notepad fallback here. Windows
+ * launches delegate to `app/config/windows-editor.ts` through `launchEditor`;
+ * the composition root exposes `openConfig` through the application commands.
+ */
 
 import {shell} from 'electron';
 
 import * as Registry from 'native-reg';
 import {isString} from '../utils/runtime-guards';
 
+import {launchEditor, type MachineRoot} from './windows-editor';
 import {cfgPath} from './paths';
 
 const getUserChoiceKey = () => {
@@ -57,13 +63,20 @@ const hasDefaultSet = () => {
   }
 };
 
-// This mimics shell.openItem, true if it worked, false if not.
-const openNotepad = (file: string) =>
-  new Promise<boolean>((resolve) => {
-    exec(`start notepad.exe ${file}`, (error) => {
-      resolve(!error);
-    });
-  });
+const readMachineRoot = (): MachineRoot => {
+  try {
+    const value = Registry.getValue(
+      Registry.HKLM,
+      String.raw`SOFTWARE\Microsoft\Windows NT\CurrentVersion`,
+      'SystemRoot'
+    );
+    return isString(value) ? value : null;
+  } catch {
+    return {kind: 'read-error'};
+  }
+};
+
+const openNotepad = (file: string) => launchEditor(file, readMachineRoot);
 
 const openConfig = () => {
   // If the user has no default editor for .json5 files, fallback to notepad.

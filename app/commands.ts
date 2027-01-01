@@ -14,8 +14,8 @@ import type {E2EMarkerSink} from './config/e2e-marker-sink';
 import {GOLDEN_PATH_COMMAND_ID} from './runtime/golden-path-demo';
 import {asProfileId} from './utils/shared-ids';
 
-/** One handler: it runs against the window that had focus, when there was one. */
-export type CommandHandler = (focusedWindow?: BrowserWindow) => void;
+/** Handlers use the focused window unless they explicitly request the sender. */
+export type CommandHandler = ((window?: BrowserWindow) => void) & {readonly target?: 'requester'};
 
 /**
  * The command identifiers the application answers, and the handlers behind them.
@@ -29,7 +29,7 @@ export interface CommandTable {
 }
 
 /** Runs one named command against the focused window when there is one. */
-export type CommandDispatcher = (command: CommandId, focusedWindow?: BrowserWindow) => void;
+export type CommandDispatcher = (command: CommandId, focusedWindow?: BrowserWindow, requester?: BrowserWindow) => void;
 
 /**
  * Everything the command table reaches outside itself.
@@ -44,7 +44,7 @@ export type CommandDependencies = Readonly<{
   /** Receives every command-executed marker the table reports. */
   readonly markerSink: E2EMarkerSink;
   /** Opens the user's configuration file for editing. */
-  readonly openConfig: () => void;
+  readonly openConfig: () => Promise<boolean>;
   /**
    * Creates a window and asks it to open the settings tab once its renderer has
    * loaded. Used when the preferences command runs with no window focused.
@@ -71,6 +71,40 @@ export type CommandDependencies = Readonly<{
   /** Whether this platform shows the Hamburger menu, and whether it is enabled. */
   readonly isHamburgerMenuEnabled: () => boolean;
 }>;
+
+// Keep launch-result reporting beside the Preferences command it serves.
+const createSettingsCommandHandlers = ({
+  openConfig,
+  openSettingsWindow
+}: Pick<CommandDependencies, 'openConfig' | 'openSettingsWindow'>): Pick<
+  CommandTable,
+  'window:openConfigFile' | 'window:preferences'
+> => ({
+  'window:preferences': (focusedWindow) => {
+    if (focusedWindow) {
+      // The window already has a terminal, so the user is choosing to leave
+      // it: the tab may be taken back by the next new session.
+      focusedWindow.rpc.emit('settings open req', {keepThroughInitialSession: false});
+      return;
+    }
+    openSettingsWindow();
+  },
+  'window:openConfigFile': Object.assign(
+    (requester?: BrowserWindow) => {
+      const report = (opened: boolean) => {
+        if (!requester || requester.isDestroyed()) return;
+        requester.rpc.emit('config editor result', {opened});
+      };
+      void Promise.resolve()
+        .then(openConfig)
+        .then(report, () => {
+          console.error('open-config-editor', {reason: 'launch-rejected'});
+          report(false);
+        });
+    },
+    {target: 'requester' as const}
+  )
+});
 
 /**
  * Builds the command table over the dependencies the caller supplies.
@@ -119,18 +153,7 @@ export const createCommandTable = (dependencies: CommandDependencies): CommandTa
     'pane:close': (focusedWindow) => {
       focusedWindow?.rpc.emit('termgroup close req');
     },
-    'window:preferences': (focusedWindow) => {
-      if (focusedWindow) {
-        // The window already has a terminal, so the user is choosing to leave
-        // it: the tab may be taken back by the next new session.
-        focusedWindow.rpc.emit('settings open req', {keepThroughInitialSession: false});
-        return;
-      }
-      openSettingsWindow();
-    },
-    'window:openConfigFile': () => {
-      openConfig();
-    },
+    ...createSettingsCommandHandlers({openConfig, openSettingsWindow}),
     'editor:clearBuffer': (focusedWindow) => {
       focusedWindow?.rpc.emit('session clear req');
     },
@@ -291,8 +314,10 @@ export const createCommandTable = (dependencies: CommandDependencies): CommandTa
  */
 export const createCommandDispatcher =
   (table: CommandTable): CommandDispatcher =>
-  (command: CommandId, focusedWindow?: BrowserWindow): void => {
-    table[command]?.(focusedWindow);
+  (command, focusedWindow, requester) => {
+    const handler = table[command];
+    const target = handler?.target === 'requester' ? (requester ?? focusedWindow) : focusedWindow;
+    handler?.(target);
   };
 
 /** A dispatcher over a command table the composition root can replace. */
@@ -325,14 +350,12 @@ export interface ReloadableDispatcher {
  * ```
  */
 export const createReloadableDispatcher = (initialTable: CommandTable): ReloadableDispatcher => {
-  let table = initialTable;
+  let dispatch = createCommandDispatcher(initialTable);
 
   return {
-    dispatch: (command, focusedWindow) => {
-      table[command]?.(focusedWindow);
-    },
+    dispatch: (command, focusedWindow, requester) => dispatch(command, focusedWindow, requester),
     refresh: (nextTable) => {
-      table = nextTable;
+      dispatch = createCommandDispatcher(nextTable);
     }
   };
 };

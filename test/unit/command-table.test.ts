@@ -6,15 +6,13 @@
  * over doubles and assert exactly which double a command called, so a command
  * that reaches around its dependencies — or stops performing its effect — fails
  * here rather than in a packaged application.
- *
- * Cross-links:
- * - Source: `app/commands.ts`, `app/commands/window-new.ts`
- * - Composition root: `app/start.ts`
+ * Source: `app/commands.ts`, composed in `app/start.ts`.
  */
-import {expect, mock, test} from 'bun:test';
+import {expect, mock, spyOn, test} from 'bun:test';
 
 import type {BrowserWindow} from 'electron';
 import type {CommandDependencies} from '../../app/commands';
+import {bindRendererCommands} from '../../app/commands/renderer-command';
 import {createCommandDispatcher, createCommandTable, createReloadableDispatcher} from '../../app/commands';
 import {GOLDEN_PATH_COMMAND_ID} from '../../app/runtime/golden-path-demo';
 import {asCommandId, asProfileId} from '../../app/utils/shared-ids';
@@ -25,17 +23,7 @@ const OPENER_SETTLE_MS = 5;
 /** Waits past a deferred opener, so a test can assert it ran exactly once. */
 const settleOpeners = () => new Promise((resolve) => setTimeout(resolve, OPENER_SETTLE_MS));
 
-/**
- * Presents a partial window double as the type the command signatures accept.
- *
- * A test process cannot construct an Electron `BrowserWindow`, and the double
- * carries only the members the handlers reach. Keeping the assertion in one
- * documented place lets each test build a plain object instead of widening
- * through `unknown` at the point of use.
- *
- * @param windowDouble - The members the handlers under test reach.
- * @returns The same object, typed as the window a command receives.
- */
+/** Present only the BrowserWindow members used by these command tests. */
 const asCommandWindow = <TDouble>(windowDouble: TDouble): BrowserWindow => {
   // SAFETY: every caller below supplies exactly the members the handlers under
   // test reach, so no handler can call a member the double does not carry.
@@ -47,7 +35,7 @@ const asCommandWindow = <TDouble>(windowDouble: TDouble): BrowserWindow => {
  *
  * @returns The double plus the mocks its members record into.
  */
-const createFocusedWindow = () => {
+const createFocusedWindow = (isDestroyed = () => false) => {
   const emit = mock((_event: string, ..._payload: unknown[]) => {});
   const isDevToolsOpened = mock(() => false);
   const openDevTools = mock((_options: unknown) => {});
@@ -55,6 +43,7 @@ const createFocusedWindow = () => {
   const setAlwaysOnTop = mock((_isAlwaysOnTop: boolean) => {});
   const reload = mock(() => {});
   const window = asCommandWindow({
+    isDestroyed,
     isAlwaysOnTop: () => false,
     reload,
     rpc: {emit},
@@ -65,12 +54,7 @@ const createFocusedWindow = () => {
   return {closeDevTools, emit, isDevToolsOpened, openDevTools, reload, setAlwaysOnTop, window};
 };
 
-/**
- * Builds the table over recording doubles.
- *
- * @param overrides - Dependencies a test wants to answer differently.
- * @returns The table, the doubles, and the marker lines the sink received.
- */
+/** Build the real table over recording doubles. */
 const createHarness = (overrides: Partial<CommandDependencies> = {}) => {
   const markerLines: string[] = [];
   // A command's effect may carry no arguments, so the doubles also record the
@@ -86,8 +70,9 @@ const createHarness = (overrides: Partial<CommandDependencies> = {}) => {
     record('installCLI');
   });
   const isHamburgerMenuEnabled = mock(() => true);
-  const openConfig = mock(() => {
+  const openConfig = mock(async () => {
     record('openConfig');
+    return true;
   });
   const openSettingsWindow = mock(() => {
     record('openSettingsWindow');
@@ -207,12 +192,78 @@ test('window:preferences opens a settings window when none has focus', () => {
   expect(harness.effects).toEqual(['openSettingsWindow']);
 });
 
-test('window:openConfigFile opens the configuration in the editor', () => {
+test('window:openConfigFile reports a successful launch to Preferences', async () => {
   const harness = createHarness();
+  const focused = createFocusedWindow();
 
-  harness.table['window:openConfigFile']?.();
+  harness.table['window:openConfigFile']?.(focused.window);
+  await settleOpeners();
 
   expect(harness.effects).toEqual(['openConfig']);
+  expect(focused.emit.mock.calls).toEqual([['config editor result', {opened: true}]]);
+});
+
+test('window:openConfigFile reports a failed launch to Preferences', async () => {
+  const harness = createHarness({openConfig: async () => false});
+  const focused = createFocusedWindow();
+
+  harness.table['window:openConfigFile']?.(focused.window);
+  await settleOpeners();
+
+  expect(focused.emit.mock.calls).toEqual([['config editor result', {opened: false}]]);
+});
+
+test('editor rejection reports failure without logging the private filename', async () => {
+  const log = spyOn(console, 'error').mockImplementation(() => {});
+  try {
+    const harness = createHarness({
+      openConfig: async () => {
+        throw new Error('/private/config.json5');
+      }
+    });
+    const focused = createFocusedWindow();
+    harness.table['window:openConfigFile']?.(focused.window);
+    await settleOpeners();
+    expect(log.mock.calls).toEqual([['open-config-editor', {reason: 'launch-rejected'}]]);
+    expect(focused.emit.mock.calls).toEqual([['config editor result', {opened: false}]]);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test('an editor request stays with the requesting window through a focus change', async () => {
+  const harness = createHarness();
+  expect(harness.table['window:openConfigFile']?.target).toBe('requester');
+  const requester = createFocusedWindow();
+  const other = createFocusedWindow();
+  let current: BrowserWindow | null = requester.window;
+  const on = mock((_event: 'command', _handler: (command: string) => void) => {});
+  bindRendererCommands({on}, requester.window, () => current, createCommandDispatcher(harness.table));
+  const [[event, handle]] = on.mock.calls;
+  expect(event).toBe('command');
+  current = other.window;
+  handle('window:openConfigFile');
+  await settleOpeners();
+  expect(requester.emit.mock.calls).toEqual([['config editor result', {opened: true}]]);
+  expect(other.emit).not.toHaveBeenCalled();
+  requester.emit.mockClear();
+  handle('pane:splitRight');
+  expect(other.emit.mock.calls).toEqual([['split request vertical', {}]]);
+  current = null;
+  handle('pane:splitRight');
+  expect(other.emit).toHaveBeenCalledTimes(1);
+  expect(requester.emit).not.toHaveBeenCalled();
+});
+
+test('closing Preferences during editor startup discards the late result', async () => {
+  const harness = createHarness();
+  let closed = false;
+  const focused = createFocusedWindow(() => closed);
+  harness.table['window:openConfigFile']?.(focused.window);
+  closed = true;
+  await settleOpeners();
+  expect(harness.effects).toEqual(['openConfig']);
+  expect(focused.emit).not.toHaveBeenCalled();
 });
 
 test('plugins:update and cli:install call the adapters they were given', () => {
@@ -327,12 +378,13 @@ test('a reloadable dispatcher reaches a table rebuilt for a profile added mid-se
   expect(rebuilt.openWindow.mock.calls).toEqual([['ops']]);
 });
 
-test('the dispatcher runs a known command and ignores an unknown one', () => {
+test('the dispatcher runs a known command and ignores an unknown one', async () => {
   const harness = createHarness();
   const dispatch = createCommandDispatcher(harness.table);
 
   dispatch(asCommandId('window:openConfigFile'));
   dispatch(asCommandId('not:a:command'));
+  await settleOpeners();
 
   // The unknown identifier reaches nothing: the same single effect runs.
   expect(harness.effects).toEqual(['openConfig']);

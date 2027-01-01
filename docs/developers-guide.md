@@ -805,7 +805,21 @@ Six further modules sit behind that root, each with one responsibility:
 [Configuration architecture](configuration-architecture.md) places each of them
 between the importer, the store, and the observability sinks.
 
+### Windows editor fallback
+
+In `app/config/open.ts`, `openNotepad` supplies the machine `SystemRoot` reader
+to `launchEditor` in `app/config/windows-editor.ts`. The launcher resolves
+`<SystemRoot>\System32\notepad.exe` and passes the configuration filename as
+one literal argument to `execFile`. It uses neither a shell nor a search path.
+The injected launch function lets tests simulate the child process. The promise
+resolves to true on spawn and false on error without waiting for the editor to
+exit.
+
 ### Command dispatch
+
+`openConfig` returns `Promise<boolean>`. The `window:openConfigFile` command
+sends a `config editor result` event to the requesting window unless it has
+closed. Settings shows this result independently of update notifications.
 
 `app/commands.ts` builds the application's command table rather than exporting
 one. `createCommandTable(dependencies)` takes a single `CommandDependencies`
@@ -848,8 +862,13 @@ directory. Neither helper changes the output flow policy.
 The dispatcher reaches every surface that runs a command:
 
 - `newWindow` in `app/ui/window.ts` wires the window's `command` RPC listener
-  and its context menu to the dispatcher. The required `outputDependencies`
-  argument supplies the diagnostics port described in
+  through `bindRendererCommands` in `app/commands/renderer-command.ts`. Its
+  `rendererCommand` handler passes the requester and the current focus to the
+  dispatcher. The command table declares the target. The
+  `window:openConfigFile` command targets the requesting window. Other commands
+  use the focused window. The editor result is discarded if its recipient is
+  missing or has closed. The context menu uses the same dispatcher. The required
+  `outputDependencies` argument supplies the diagnostics port described in
   [the terminal output section](#terminal-output-during-hide-and-restore). The
   full parameter order is shown below.
 
@@ -1798,7 +1817,9 @@ guard strict nullability demands, and a `verbatimModuleSyntax` import needs the
 The `test/` tree *is* checked, by the typecheck project above. It joined that
 project because the unit runner strips types instead of checking them, so the
 tree had been compiled by nothing at all — a gap that had already allowed a
-test double whose shape did not match the contract it stood in for.
+test double whose shape did not match the contract it stood in for. For example,
+`make typecheck` enforces the editor routing contracts in
+`test/unit/editor-compile-contracts.test.ts`.
 
 Run the omitted projects before pushing a change that touches `shared/`,
 `frontend/`, `backend/`, or `app/`:

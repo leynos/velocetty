@@ -14,7 +14,8 @@ import {z} from 'zod';
 
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
-import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
+import {asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
+import {bindRendererCommands} from '../commands/renderer-command';
 import type {CommandDispatcher} from '../commands';
 import {getDefaultProfile} from '../config';
 import type {E2EMarkerSink} from '../config/e2e-marker-sink';
@@ -36,6 +37,8 @@ import {
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import contextMenuTemplate from './contextmenu';
+
+const focusedWindow = () => BrowserWindow.getFocusedWindow();
 
 class InvalidSessionExtraOptionsError extends Error {
   readonly code = 'INVALID_SESSION_EXTRA_OPTIONS';
@@ -389,10 +392,7 @@ export function newWindow(
   rpc.on('close', () => {
     window.close();
   });
-  rpc.on('command', (command) => {
-    const focusedWindow = BrowserWindow.getFocusedWindow();
-    execCommand(asCommandId(command), focusedWindow!);
-  });
+  bindRendererCommands(rpc, window, focusedWindow, execCommand);
   // pass on the full screen events from the window to react
   rpc.win.on('enter-full-screen', () => {
     rpc.emit('enter full screen');

@@ -56,6 +56,11 @@ and every control must match the schema's type, enum, and integer-ness.
 
 ## Renderer
 
+- `lib/settings/hooks/use-editor-result.ts` subscribes to `config editor result`
+  and stores the last outcome until another request or dismissal. The
+  `editorResult` prop in `lib/settings/components/settings-view.tsx` supplies
+  the dismissible banner independently of update notifications.
+
 - `lib/settings/ports.ts` — the `SettingsGateway` port: one snapshot read, one
   write, one reset, and a change subscription.
 - `lib/settings/adapters/transport-settings-gateway.ts` — the transport
