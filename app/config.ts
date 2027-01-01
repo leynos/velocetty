@@ -17,11 +17,11 @@ import path from 'node:path';
 
 import {createConfigMetrics} from './config/config-metrics';
 import {createImportRecorder} from './config/config-observability';
-import {checkDeprecatedConfig} from './config/config-queries';
+import {reportConfigWarnings} from './config/config-warnings';
+import {createCustomCssAdvisoryReporter} from './config/custom-css/advisory-reporter';
 import {createConfigSpanRecorder} from './config/config-spans';
 import {createConfigWatchRuntime, emitKeymapsMarker, type ConfigWatchRuntime} from './config/config-watch';
 import {setCurrentConfig} from './config/current-config';
-import type {SelfWriteVerdict} from './config/import-report';
 import {silentMarkerSink, type E2EMarkerSink} from './config/e2e-marker-sink';
 import {defaultsConfigOf} from './config/config-defaults';
 import {createConfigImportModule} from './config/import';
@@ -50,7 +50,6 @@ import {
   velocettyDir
 } from './config/paths';
 import notify from './notify';
-import {isJsonObject} from './utils/runtime-guards';
 import {runStartupSession} from './config/startup-session';
 import {closeWatcherAtShutdown} from './config/watcher';
 import {captureWatchedFileStamps, settleWatchedFileStamps} from './config/watched-file-stamp';
@@ -184,7 +183,9 @@ export type ConfigurationSetupOptions = Readonly<{
 export const getConfigDefaults = (): JsonObject => defaultsConfigOf(getDefaultConfig());
 
 export const setup = ({markerSink = silentMarkerSink, writeState, fileSystem}: ConfigurationSetupOptions) => {
+  const customCss = createCustomCssAdvisoryReporter();
   const configWatch = createConfigWatchRuntime({
+    customCss,
     configTree,
     importConfiguration: _import,
     metrics,
@@ -239,7 +240,7 @@ export const setup = ({markerSink = silentMarkerSink, writeState, fileSystem}: C
       closeWatcherAtShutdown(configurationWatcher, (line, details) => console.warn(line, details));
     });
   }
-  checkDeprecatedConfig(notify);
+  reportConfigWarnings({customCss, notify});
   // The sink the entry point supplied: silent for a shipped build, the lane's
   // stream when the lane's entry point started this process.
   markerSink(`[e2e] keybindings-path ${keybindingsPath}`);

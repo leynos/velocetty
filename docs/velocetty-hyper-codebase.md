@@ -10044,7 +10044,7 @@ flowchart TB
 | Property           | Type                             | Purpose                       |
 | ------------------ | -------------------------------- | ----------------------------- |
 | `css`              | string                           | Custom CSS stylesheet         |
-| `termCSS`          | string                           | Terminal-specific CSS         |
+| `termCSS`          | string                           | Inert legacy CSS setting      |
 | `fontFamily`       | string                           | Terminal font stack           |
 | `fontSize`         | number                           | Base font size                |
 | `fontSizeOverride` | number or null                   | Temporary zoom override       |
@@ -10312,7 +10312,9 @@ colors: {
 
 - `css`: Applied to main window via stylis preprocessor
 
-- `termCSS`: Applied to terminal instances
+- `termCSS` has no effect. Non-blank values trigger a configuration warning.
+  Move terminal rules to `css` and clear the old key at the root and in
+  profiles.
 
 - Scoped to `#hyper` container for isolation
 

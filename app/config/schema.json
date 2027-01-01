@@ -343,7 +343,7 @@
                     ]
                 },
                 "termCSS": {
-                    "description": "custom CSS to embed in the terminal window",
+                    "description": "Legacy key ignored by the built-in renderer. Use css to style terminals.",
                     "type": "string"
                 },
                 "uiFontFamily": {
@@ -647,7 +647,7 @@
                     ]
                 },
                 "termCSS": {
-                    "description": "custom CSS to embed in the terminal window",
+                    "description": "Legacy key ignored by the built-in renderer. Use css to style terminals.",
                     "type": "string"
                 },
                 "uiFontFamily": {

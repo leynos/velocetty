@@ -214,7 +214,9 @@ chokidar adapter that `app/config/chokidar-handle.ts` alone constructs; the
 importer and the recorder, span, metric, notification, and marker sinks arrive
 as explicit parameters. `app/config.ts` keeps only the composition: it receives
 the one file-system adapter from `app/startup.mts`, builds the start-up
-command, and re-exports the query surface.
+command, and re-exports the query surface. Start-up and reload share one
+[custom CSS advisory reporter](developers-guide.md#custom-css-advisories) so
+that queries cannot change which warnings the user receives.
 
 ### Command dispatch boundary
 

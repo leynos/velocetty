@@ -264,6 +264,14 @@ The renderer blocks inline scripts, native form submissions, inline `on*` event
 handlers and `javascript:` URLs. Custom CSS remains available. If a plug-in
 stops responding, see the [plug-in migration guide](migration-renderer-csp.md).
 
+### Custom CSS
+
+Use `css` for terminal and application styles. Velocetty ignores `termCSS` at
+the root and in profiles. It warns once per run while any value contains more
+than whitespace, even a comment. Restarting repeats the warning. Move the rules
+to `css` and clear all `termCSS` values. Adding one back triggers a new
+warning, even in the same run.
+
 ### When your config file has a problem
 
 - **Syntax error.** The tab explains that settings cannot be saved until the
