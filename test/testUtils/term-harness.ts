@@ -129,6 +129,7 @@ export const createTermTestHarness = async (cacheKey = 'term_harness'): Promise<
       // The constructor accepts the partial prop set the tests actually read.
       return new Term({
         uid,
+        isMac: false,
         ref_: mock(() => {}),
         cursorColor: '#ffffff',
         borderColor: '#000000'

@@ -1,4 +1,9 @@
-/** @file Terminal renderer component and xterm integration. */
+/**
+ * @file Render one xterm terminal and route its native link gestures.
+ * Link activation and URL hit resolution use `web-link.ts`,
+ * `terminal-web-links.ts` and `xterm-link-hit.ts`; the caller supplies
+ * `isMac` so this component does not read process state.
+ */
 import React from 'react';
 
 import Color from 'color';
@@ -12,8 +17,13 @@ import {LigaturesAddon} from 'xterm-addon-ligatures';
 import {SearchAddon} from 'xterm-addon-search';
 import type {ISearchDecorationOptions} from 'xterm-addon-search';
 import {Unicode11Addon} from 'xterm-addon-unicode11';
-import {createWebLinkHandler} from '../utils/web-link';
-import {WebLinksAddon} from 'xterm-addon-web-links';
+import {
+  createLinkGestureState,
+  createWebLinkHandler,
+  isMacControlClick,
+  isPrimaryLinkActivation
+} from '../utils/web-link';
+import {TerminalWebLinks} from '../utils/terminal-web-links';
 import {WebglAddon} from 'xterm-addon-webgl';
 
 import {createRuntimeLatencyMetrics} from '../../app/utils/renderer-utils';
@@ -25,6 +35,7 @@ import {
   enqueueInputSendTimestamp
 } from '@shared/constants/runtime-telemetry';
 import {asRendererUid, asSessionId} from '@shared/types/common';
+import {asCommandId} from '@shared/types/commands';
 import type {RendererFallbackReason, RendererRuntimeMetrics, RendererType, RendererUid} from '@shared/types/common';
 import {isNumber} from '@shared/types/guards';
 import {CommandDispatcherContext} from '../command-dispatch/inbound/command-dispatcher-provider';
@@ -39,6 +50,7 @@ import {isPaneVisible} from '../utils/pane-visibility';
 import {shouldInterceptFilePaste as platformNeedsFileListPaste} from '../utils/paste';
 import {decorate} from '../utils/plugins';
 import {WebGLContextPool} from '../utils/webgl-context-pool';
+import {terminalLinkMenuAction} from '../utils/terminal-link-context-menu';
 
 import _SearchBox from './search-box';
 import * as styles from './term.module.css';
@@ -256,6 +268,7 @@ export default class Term extends React.PureComponent<
   static rendererTypes: Partial<Record<RendererUid, RendererType>> = {};
   static contextType = CommandDispatcherContext;
   declare context: React.ContextType<typeof CommandDispatcherContext>;
+  private readonly linkGesture = createLinkGestureState();
   term!: Terminal;
   resizeObserver?: ResizeObserver;
   resizeTimeout?: NodeJS.Timeout;
@@ -342,13 +355,24 @@ export default class Term extends React.PureComponent<
     // A cached xterm can outlive the pane that owns its current settings.
     const activate = createWebLinkHandler(
       () => this.props.webLinksActivationKey,
-      (url) => transport.emit('open external', {url})
+      this.openExternalLink,
+      this.props.isMac,
+      {terminal: this.term, gesture: this.linkGesture}
     );
-    const links = new WebLinksAddon(activate);
+    const links = new TerminalWebLinks(activate);
     this.term.options.linkHandler = {activate};
     this.term.loadAddon(links);
     this.disposableListeners.push(links);
   }
+
+  private readonly openExternalLink = async (url: string): Promise<void> => {
+    const result = await this.context?.dispatcher.invoke(
+      {id: asCommandId('link.open'), args: {url}, source: 'ui'},
+      undefined,
+      {triggerEvent: undefined}
+    );
+    if (result?.status !== 'ok') throw new Error('Unable to open external link');
+  };
 
   private initializeTerminal() {
     const {props} = this;
@@ -616,6 +640,7 @@ export default class Term extends React.PureComponent<
   }
 
   onMouseUp = (e: React.MouseEvent) => {
+    if (e.button === 2 && terminalLinkMenuAction(this.term, e.nativeEvent).kind === 'open-link') return;
     if (this.props.quickEdit && e.button === 2) {
       if (this.term.hasSelection()) {
         void this.copySelectionToClipboard();
@@ -626,6 +651,37 @@ export default class Term extends React.PureComponent<
     } else if (this.props.copyOnSelect && this.term.hasSelection()) {
       void this.copySelectionToClipboard();
     }
+  };
+
+  onMouseMoveCapture = () => {
+    this.linkGesture.onPointerMove();
+  };
+
+  onMouseDownCapture = (event: React.MouseEvent) => {
+    this.linkGesture.onPointerDown(event.nativeEvent);
+
+    if (isPrimaryLinkActivation(event.nativeEvent, this.props.isMac)) return;
+    if (!isMacControlClick(event.nativeEvent, this.props.isMac)) return;
+    if (this.term.modes.mouseTrackingMode !== 'none') return;
+    // Let Chromium deliver the native contextmenu while keeping xterm's selection intact.
+    if (terminalLinkMenuAction(this.term, event.nativeEvent).kind === 'open-link') event.stopPropagation();
+  };
+
+  // On macOS xterm selects the clicked word before a bubbling handler runs.
+  // Leave ordinary context gestures to xterm, including mouse reporting.
+  onContextMenuCapture = (event: React.MouseEvent) => {
+    const action = terminalLinkMenuAction(this.term, event.nativeEvent, true);
+    if (action.kind !== 'open-link') return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.props.onContextMenu(this.term.getSelection() || globalThis.getSelection()?.toString() || '', action.target);
+  };
+
+  onContextMenu = (event: React.MouseEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const selection = this.term.getSelection() || globalThis.getSelection()?.toString() || '';
+    this.props.onContextMenu(selection);
   };
 
   private async pasteClipboardText() {
@@ -1283,6 +1339,10 @@ export default class Term extends React.PureComponent<
       <div
         className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
         onMouseUp={this.onMouseUp}
+        onMouseDownCapture={this.onMouseDownCapture}
+        onMouseMoveCapture={this.onMouseMoveCapture}
+        onContextMenuCapture={this.onContextMenuCapture}
+        onContextMenu={this.onContextMenu}
       >
         {this.props.customChildrenBefore}
         <div ref={this.onTermWrapperRef} className={`${styles.termFit} ${styles.termWrapper} term_fit term_wrapper`} />

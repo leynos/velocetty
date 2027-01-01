@@ -1,4 +1,8 @@
-/** @file Creates and manages the main application window. */
+/**
+ * @file Create and manage the main application window.
+ * `terminal-links.ts` wires browser handoff and popup denial, while
+ * `terminal-drop.ts` separately forwards supported `will-navigate` drops.
+ */
 import {existsSync} from 'node:fs';
 import path from 'node:path';
 
@@ -12,6 +16,7 @@ import {v4 as uuidv4} from 'uuid';
 import {z} from 'zod';
 
 import {terminalLinks} from '../utils/terminal-links';
+import {terminalDrop} from '../utils/terminal-drop';
 import type {sessionExtraOptions} from '@shared/types/common';
 import type {configOptions} from '@shared/types/config';
 import {asCommandId, asProfileId, asRendererUid, asSessionId} from '../utils/shared-ids';
@@ -36,6 +41,7 @@ import {
 import toElectronBackgroundColor from '../utils/to-electron-background-colour';
 
 import contextMenuTemplate from './contextmenu';
+import {externalLinkTarget} from './external-link-target';
 
 class InvalidSessionExtraOptionsError extends Error {
   readonly code = 'INVALID_SESSION_EXTRA_OPTIONS';
@@ -139,6 +145,33 @@ function preservedWorkingDirectory(cfg: configOptions, active: Session | undefin
       reportReadError: (error) => console.error(error)
     }
   );
+}
+
+/** Bind captured link actions and route browser failures to the requesting window. */
+function registerLinkHandlers(
+  window: BrowserWindow,
+  rpc: ReturnType<typeof createRPC>,
+  execCommand: CommandDispatcher
+) {
+  const links = terminalLinks(
+    (url) => shell.openExternal(url),
+    (reason) => {
+      console.warn('terminal-link', reason);
+      if (reason === 'renderer-popup-denied') return;
+      rpc.emit('add notification', {text: 'Unable to open external link', url: null, dismissable: true});
+    }
+  );
+  rpc.on('open external', ({url}) => links.openExternal({url}));
+  rpc.on('open context menu', ({selection, link}) => {
+    const capturedLink = externalLinkTarget(link);
+    if (link != null && !capturedLink) console.warn('terminal-link', 'invalid-target');
+    Menu.buildFromTemplate(
+      contextMenuTemplate(selection, execCommand, capturedLink ?? undefined, (command) =>
+        rpc.emit('invoke link command', command)
+      )
+    ).popup({window});
+  });
+  return links;
 }
 
 /**
@@ -352,15 +385,8 @@ export function newWindow(
     // Used in the "About" dialog
     setRendererType(asRendererUid(uid), type, reason, runtimeMetrics);
   });
-  const links = terminalLinks(
-    (url) => shell.openExternal(url),
-    (reason) => console.warn('terminal-link', reason),
-    (data) => rpc.emit('session data send', data)
-  );
-  rpc.on('open external', links.openExternal);
-  rpc.on('open context menu', (selection) => {
-    Menu.buildFromTemplate(contextMenuTemplate(selection, execCommand)).popup({window});
-  });
+  const links = registerLinkHandlers(window, rpc, execCommand);
+  const drop = terminalDrop((data) => rpc.emit('session data send', data));
   rpc.on('open hamburger menu', ({x, y}) => {
     Menu.getApplicationMenu()?.popup({x: Math.ceil(x), y: Math.ceil(y)});
   });
@@ -410,7 +436,7 @@ export function newWindow(
   });
 
   // Only direct navigation retains the legacy drop path.
-  window.webContents.on('will-navigate', links.navigate);
+  window.webContents.on('will-navigate', drop.navigate);
   window.webContents.setWindowOpenHandler(links.denyPopup);
 
   // expose internals to extension authors

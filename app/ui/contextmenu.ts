@@ -1,11 +1,17 @@
-/** @file Builds context menu templates for terminal selections. */
+/**
+ * @file Build context menus for terminal selections and captured link targets.
+ * Link menus use the captured `LinkTarget`, not the live selection, and
+ * `link-context-menu.ts` constructs their open and copy actions.
+ */
 import type {MenuItemConstructorOptions} from 'electron';
+import type {LinkMenuCommand, LinkTarget} from '@shared/types/links';
 
 import type {CommandDispatcher} from '../commands';
 import {getProfiles} from '../config';
 import editMenu from '../menus/menus/edit';
 import shellMenu from '../menus/menus/shell';
 import {getDecoratedKeymaps} from '../plugins';
+import {linkMenuItems} from './link-context-menu';
 
 const separator: MenuItemConstructorOptions = {type: 'separator'};
 
@@ -28,7 +34,13 @@ const filterCutCopy = (selection: string, menuItem: MenuItemConstructorOptions) 
   return menuItem;
 };
 
-const contextMenuTemplate = (selection: string, execCommand: CommandDispatcher) => {
+const contextMenuTemplate = (
+  selection: string,
+  execCommand: CommandDispatcher,
+  link?: LinkTarget,
+  invokeLink?: (command: LinkMenuCommand) => void
+) => {
+  if (link && invokeLink) return linkMenuItems(link, invokeLink);
   const commandKeys = getCommandKeys(getDecoratedKeymaps());
   const _shell = shellMenu(
     commandKeys,

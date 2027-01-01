@@ -5,6 +5,7 @@
 // eslint-disable-next-line eslint-comments/disable-enable-pair
 /* eslint-disable import/order */
 import type {Immutable} from 'seamless-immutable';
+import type {TerminalMenuArgs} from '../shared/src/types/links';
 import type Client from '../lib/utils/rpc';
 import type {ThunkDispatch} from 'redux-thunk';
 import {CURSOR_STYLE_CONFIG_KEY} from '../shared/src/types/config';
@@ -291,6 +292,7 @@ export type TermGroupOwnProps = {
   fontSmoothing?: string;
   isActiveRootGroup: boolean;
   isSettingsSurfaceActive?: boolean;
+  isMac: boolean;
   parentProps: TermsProps;
   ref_: (uid: string, term: Term | null) => void;
   termGroup: ITermGroup;
@@ -403,7 +405,7 @@ export type TermProps = {
   modifierKeys: Immutable<{altIsMeta: boolean; cmdIsMeta: boolean}>;
   onActive: () => void;
   onCloseSearch: () => void;
-  onContextMenu: (selection: any) => void;
+  onContextMenu: (...args: TerminalMenuArgs) => void;
   onCursorMove?: (cursorFrame: {x: number; y: number; width: number; height: number; col: number; row: number}) => void;
   onData: (data: string) => void;
   onOpenSearch: () => void;
@@ -423,6 +425,7 @@ export type TermProps = {
   webGLRenderer: boolean;
   webGLRendererMaxContexts: number;
   webLinksActivationKey: 'ctrl' | 'alt' | 'meta' | 'shift' | '';
+  isMac: boolean;
   windowsPty?: IWindowsPty;
   isActiveRootGroup: boolean;
   ref_: (uid: string, term: Term | null) => void;

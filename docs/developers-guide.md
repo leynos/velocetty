@@ -202,6 +202,10 @@ Roadmap item `4.1.1` makes `lib/command-dispatch/` the renderer's only path
 from an invocation to a command handler. Follow these rules when adding or
 changing commands:
 
+- Pass commands contributed by a composition root through
+  `commandRegistrations`. The dispatcher registers them on the injected
+  `registry` before building its catalogue. Supply an isolated registry in
+  tests.
 - Register the command through `register` in `lib/command-registry.ts`, or
   through a plugin's `registerCommands`, with a stable identifier,
   `metadata.title`, `kind`, and the argument and result schemas it needs. The
@@ -679,14 +683,52 @@ terminal receives a fresh handler on remount.
 
 In `app/ui/window.ts`, `terminalLinks` from `app/utils/terminal-links.ts` binds
 the `open external` listener. It calls `webUrl` in `app/utils/web-url.ts` to
-allow only canonical HTTP and HTTPS destinations without control characters.
-The window denies every renderer popup. Diagnostics use fixed categories and
-omit destinations and error text.
+allow only absolute HTTP and HTTPS destinations without control characters,
+preserving the destination's original spelling for the browser handoff. The
+window denies every renderer popup. `terminalDrop` from
+`app/utils/terminal-drop.ts` owns `will-navigate` file and web URL forwarding
+to session input. Keeping the navigation path separate prevents the browser
+handoff and popup policy from acquiring the unrelated file-drop dependency.
+Diagnostics use fixed categories and omit destinations and error text.
 
-Run
-`bun test --isolate test/unit/web-link*.test.ts test/unit/terminal-links.test.ts`
-and the packaged `bun run test:e2e:fast` suite. The browser is replaced by a
-recorder in the Electron test.
+The renderer sends `open context menu` to the main window listener with
+`{selection, link?}` from `MainEvents`. For a link action the main process emits
+`invoke link command` with a `LinkMenuCommand` from `RendererEvents`. The
+renderer forwards the command to its dispatcher. `lib/index.tsx` supplies the
+registry and link command registrations to `composeRendererDispatcher`; the
+composition uses that injected registry for registration, lookup, validation
+and execution.
+
+The renderer captures a `LinkTarget` from `shared/src/types/links.ts`. The
+`anchorLinkTarget` adapter in `lib/utils/dom-link.ts` reads rendered text. The
+main process checks the payload with `externalLinkTarget` in
+`app/ui/external-link-target.ts`, which uses the generated runtime projection of
+`shared/src/types/links.ts`. URL validation preserves the captured destination
+through the browser handoff. The function `linkMenuItems` in
+`app/ui/link-context-menu.ts` binds actions to that captured target.
+`createLinkCommandHandlers` in `lib/commands/links.ts` accepts `{url: string}`
+for `link.open` and `link.copyUrl`, and `{text: string}` for `link.copyText`.
+Notifications retain these actions while Settings is active.
+
+Run the focused link unit tests and the packaged `bun run test:e2e:fast` suite.
+The browser is replaced by a recorder in the Electron test.
+
+```sh
+bun test --isolate test/unit/web-link*.test.ts test/unit/terminal-links.test.ts test/unit/terminal-drop.test.ts
+```
+
+### Renderer anchor binding
+
+In `lib/index.tsx`, call `bindAnchorLinks` from
+`lib/utils/anchor-link-activation.ts` once per renderer root. Call the returned
+disposer before unmounting so the next root receives each action only once. Its
+`Ports` contract takes `document` and `isMac` for event handling, `invoke` for
+commands, `menu` and `subscribe` for menu requests and responses, and `notify`
+for failures. Primary clicks dispatch `link.open` with source `ui`. Context
+menus capture the target with `anchorLinkTarget` and pass it to `menu`.
+Commands received through the subscription use source `menu`. `Terms` passes
+its existing `isMac` value through `TermGroup` to each `Term`, so terminal link
+activation and macOS Control-click do not read process state directly.
 
 ## Internal module seams
 
@@ -1384,6 +1426,39 @@ a slow refresh.
 `createTerminalOutputReporter` in `lib/utils/output-reporter.ts` counts restore
 events per terminal. The [probe procedure](hidden-terminal-probes.md) covers
 correlated measurements in an isolated test session.
+
+### Link hit resolution
+
+The terminal link handler checks live mouse reporting and selection before
+opening either kind of URL. xterm can deliver an activation on mouse release
+even after a drag. The Electron probe in `test/e2e/terminal-link-probe.ts`
+checks drag selection and both SGR mouse reports without opening a browser.
+
+`shared/src/types/web-link-candidates.ts` finds URLs and their UTF-16 offsets.
+The xterm adapter maps those offsets to the cells of each logical row.
+
+`TerminalWebLinks` in `lib/utils/terminal-web-links.ts` registers a provider
+that preserves balanced parentheses, percent escapes and literal trailing
+punctuation. Only a matching opener immediately before the URL identifies a
+surrounding delimiter. In `(https://example.org/path;).`, the semicolon stays
+in the destination. In `https://example.org/?q=hello)`, the closing parenthesis
+stays too. Use OSC 8 for unambiguous explicit destinations. It masks OSC 8
+labels before looking for plain URLs, even when the labelled destination is
+unsupported. `lib/utils/terminal-link-cells.ts` reads OSC identities and
+distinguishes wide-cell wrap padding from a space in the label.
+
+`lib/utils/xterm-link-hit.ts` is the only reader of xterm 5.3.0's private
+linkifier providers and mouse service. It checks the pinned version and private
+shape before resolving a terminal pointer hit, prefers OSC 8 over detected web
+links, and fails closed when the shape changes. The captured target flows
+through the renderer dispatcher to the main process, which validates HTTP(S)
+again before calling the external opener. Clipboard commands keep the original
+URL string and visible anchor label separate.
+
+Issues #319 and #321 must recheck provider ordering, mouse coordinates and OSC
+8 ranges when upgrading xterm. Port this adapter or replace it with a supported
+hit-test API before changing the pinned version. Unit tests in
+`test/unit/link-hit.test.ts` cover priority, scrollback and the failure path.
 
 ## Pseudo-terminal (PTY) batching and frame-timing benchmark practice
 

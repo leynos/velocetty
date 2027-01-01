@@ -296,16 +296,35 @@ terminal writes can prevent Velocetty from tracking progress. See the
 [4.0.0 migration note](migration-settings-tab.md#returning-to-a-terminal) for
 instructions for plugin authors.
 
-## Opening terminal links
+## Opening and copying links
 
-Click a plain web address or a labelled OSC 8 hyperlink to open its HTTP or
-HTTPS destination in the external browser. To require a modifier, set
-`webLinksActivationKey` under `config` in `config.json5` to `ctrl`, `alt`,
-`shift` or `meta`. The default empty string allows a click alone. Changes apply
-to existing panes. Velocetty ignores other URL schemes and denies requests to
-open child windows, including blank ones. See the
-[4.0.0 terminal link migration note](migration-terminal-links.md) for changes
-to labelled links.
+Move the pointer over a web address in terminal output or a labelled hyperlink
+to see that it is a link. Click with your configured **Link activation key** to
+open it in your system browser. A focused link elsewhere in the interface opens
+the same way when you press Enter.
+
+Set `webLinksActivationKey` under `config` in `config.json5` to `ctrl`, `alt`,
+`shift` or `meta` to require that modifier. The default empty string allows a
+click alone. Changes apply to existing panes. Velocetty opens only HTTP(S)
+destinations and denies child window requests, including blank ones.
+
+With `shift` selected, hold Shift and click without moving the pointer to open
+a link. Shift-drag extends a selection from the last click. Before the first
+click in the terminal, dragging can leave the selection empty. Neither drag
+opens the link.
+
+Right-click a link to choose **Open** or **Copy URL**. On macOS, Control-click
+opens the same menu. Labelled links also offer **Copy link text**. **Copy URL**
+keeps the full destination, while **Copy link text** copies the displayed
+label. Copying does not open the browser. The menu uses the link you clicked,
+even if you selected different terminal text.
+
+With `quickEdit` enabled, right-clicking a link opens the link menu. To paste
+while pointing at a link, use the default keyboard shortcut, Command+V on macOS
+or Ctrl+Shift+V on Linux and Windows.
+
+See the [4.0.0 terminal link migration note](migration-terminal-links.md) for
+changes to labelled links.
 
 ## Keyboard shortcuts
 
