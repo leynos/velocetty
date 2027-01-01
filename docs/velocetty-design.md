@@ -1839,6 +1839,15 @@ Context loss recovery:
 
 
 
+### Terminal replay promotion decision
+
+The Linux fast lane runs the bounded real-Electron replay. Apply the
+[baseline thresholds](baud-to-the-bone-baseline.md#measurements-on-ibara)
+before promotion. Block on uncalibrated state or settled image differences,
+missing sentinels or excess live contexts. Investigate delayed frames. Roll
+back if median p95 lag, frame interval, restore time or working set increases
+by more than 20% across three paired runs on the same idle host.
+
 ### Renderer styling migration model
 
 

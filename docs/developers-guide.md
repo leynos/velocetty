@@ -1979,7 +1979,188 @@ Those suites inject in-memory fakes for the five dispatcher ports instead of
 mocking modules, so the directory is safe under explicit concurrency. Property
 tests set their own run counts and per-test timeouts.
 
+### Real Electron terminal replay
+
+The [xterm 5.3 baseline](baud-to-the-bone-baseline.md) records the pinned CC0
+trace, calibration and qualification limits. Install locked dependencies and
+build the Electron end-to-end entry and Electron native modules. Use Bash, Bun,
+Xvfb (`xvfb-run`), DejaVu Sans Mono and the reference fallback, Bitstream Vera
+Sans. The replay-only Fontconfig rules disable LCD subpixel colouring because
+the virtual screen has no physical subpixel layout. RGB subpixel rendering
+changes the checkpoint pixels even when glyph names and terminal cells match.
+The rules leave the desktop and normal application launches unchanged.
+
+The replay entry point in `test/replay/run.ts` owns the application lifetime.
+`cli.ts` supplies the profile seed and adapters. `replay-profile.ts` launches
+Electron and removes the profile if launch fails. `replay-passes.ts` runs the
+selected pass. `replay-visible.ts` validates delivered prefixes and assembles
+the visible report using package versions supplied by the CLI. `replay-soak.ts`
+collects timing and memory for each repeated cycle. `run-evidence.ts` writes
+evidence independently of the observer callbacks. The caller groups launch,
+fixture, clock, PTY and evidence adapters by purpose and supplies dependency
+versions as configuration. The PTY completes its shell handshake before
+installing the terminal probe. The visible pass receives the reference visual
+environment, checkpoint reader, delivery and browser operations from the
+runner. The evidence writer replaces the progress file by renaming a completed
+temporary file. A delivery mismatch therefore leaves the captured parser state
+available. Fault controls run separately after comparison and before the
+assembled report is saved.
+
+`recovery-driver.ts` drives the surface and PTY through browser ports. For each
+of eight restore frames, the driver waits for a paint and calls the
+single-frame reader in `presentation.ts`. The driver waits for
+`recovery-observer.ts` to save the sample and record the restore stage before
+starting the next iteration. `recovery.ts` composes those observations into a
+report and checks the verdict.
+
+The Linux aarch64 job installs `fontconfig` and `ttf-bitstream-vera` during x64
+snapshot sysroot preparation. These host packages let the replay checks resolve
+the calibrated Bitstream Vera Sans face. They are independent of the amd64
+libraries needed to run the snapshot tool under QEMU. See
+[the package-backed installation](installing-aarch64.md).
+
+The mounted page owns `__baudProbe` only while the pass runs. It records write
+callbacks and frame intervals against a browser clock. Tests can supply a
+sequence of timestamps. Teardown restores the original xterm writer and stops
+frame sampling before closing Electron. The caller supplies the locale to
+`metrics.ts`. A missing window fails the query instead of reporting a zero
+viewport.
+
+Keep `test/replay/fixtures/synthetic-v1/trace.bin` binary through the rule in
+`.gitattributes` so that Git preserves every byte.
+
+Run the harness through the Linux Python 3 supervisor. Set `REPORT` to a fresh
+absolute scratch evidence directory. The offline command uses `unshare` and
+`ip` to enable loopback alone for local Playwright communication.
+
+```bash
+export REPORT
+unset WAYLAND_DISPLAY
+python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/short"
+python3 test/replay/bounded_xvfb.py 800 bun test/replay/run.ts "$REPORT/long" --soak
+unshare -Urn sh -c '
+  ip link set lo up && ip -br a &&
+    python3 test/replay/bounded_xvfb.py 130 bun test/replay/run.ts "$REPORT/offline"
+'
+```
+
+Run the manual recovery modes on a separate 640 × 480, 24-bit X display managed
+by IceWM so that minimization changes the actual window state.
+
+```bash
+for mode in hidden minimized over-pool; do
+  python3 test/replay/bounded_xvfb.py 130 sh -ec '
+    icewm >/dev/null 2>&1 &
+    exec bun test/replay/run.ts "$1" "$2"
+  ' replay "$REPORT/$mode" "$mode" || exit 1
+done
+```
+
+Inspect `report.json` for successful measurements, `failure.json` for a
+rejected checkpoint and `soak.json` for completed cycles. Each recovery mode
+produces its own JSON report, recovered image and reference image. During
+recovery, `<mode>-progress.json` identifies the current stage and lists each
+completed sample's hash and elapsed time. The harness writes each crop before
+replacing the progress file. A parser timeout or failed reference run leaves
+the earlier crops in place. Inspect up to eight `<mode>-sample-<index>.png`
+files, starting at zero.
+
+Startup failures also leave `failure.json` after the evidence directory is
+prepared. This includes fixture read or digest failures, profile seed failures,
+and Electron launch failures. A startup failure has no checkpoint progress or
+captured frame. The temporary profile is cleaned if its creation completed. An
+unwritable evidence directory cannot hold a failure report.
+
+When recovery rejects, `retainContextEvidence` in `recovery-evidence.ts` writes
+`<mode>-contexts.json` separately from the crop journal. It retains the initial
+reading if available, the bounded delivery and restore series, their running
+peaks, and the pairs collected before failure. Check each observation count
+before interpreting a zero peak. The file covers exceptions caught by the
+harness. Killing the process can prevent it from being written.
+
+The recovery report distinguishes observed live contexts from registrations in
+Electron. During over-pool delivery and through restoration, the harness
+samples mounted contexts on animation frames. `counts` and `restoreCounts`
+retain the first 120 readings per phase. `sampledPeak` includes later readings
+and the settled checks. A sampled excess fails the one-slot test. Allocations
+between samples can escape detection.
+
+Before starting the foreground reference, the harness requests mounted and
+main-process counts concurrently after each pair of paint opportunities. Three
+consecutive identical pairs establish a stable observation. Twelve attempts
+without stability fail the run. Inspect `pairs` when `telemetryMismatch` is
+true. A non-zero `unownedWebGL` counts registrations whose session ID is
+missing from every open window. It can explain excess registrations without
+establishing that extra live contexts exist.
+
+On 28 December 2026, two IceWM runs per mode on Ibara with SwiftShader matched
+the settled foreground cells and pixels. Both split restores showed one mounted
+context, two WebGL registrations and one registration without a live session in
+all three settled pairs. Hidden and minimized counts agreed. Session exit
+removes its registration in `app/ui/window.ts`, but the `info renderer`
+listener accepts later reports without checking membership. The observations do
+not establish the order of those events.
+
+Two more IceWM runs per mode after the Fontconfig and observation changes
+matched the settled cells and pixels. All six sampled at most one live context.
+Each settled with one registration and no unowned registrations. The earlier
+mismatch is intermittent. Keep checking both counts. The first matching samples
+arrived after 524 and 484 ms for hidden windows, 199 and 187 ms for minimized
+windows, and 3,027 and 7,641 ms after exceeding the pool. These timings include
+contention on the shared host.
+
+The ten-minute repeat on the same host completed 355 cycles in 602.156 seconds.
+All 1,420 checkpoints matched on the first picture and each cycle returned its
+final sentinel. Across 31,268 frame intervals, p95 was 16.8 ms and the maximum
+was 216.7 ms. Keep this software-rendered observation separate from native GPU
+qualification.
+
+The harness in `test/replay/` uses these contracts.
+
+- `run.ts` supplies the fixture reader, disposable profile factory, clock,
+  launcher and console observers at the command-line boundary. It also supplies
+  the Fontconfig and renderer utility paths and the PTY file adapter. The
+  checkpoint command in `checkpoint-delivery.ts` drives the writer; the queries
+  in `checkpoint-read.ts` read terminal state and frames. `compare.ts` verifies
+  the delivered prefix and final sentinel after those reads. `run-evidence.ts`
+  handles persistence. `buildVisibleReport` and `buildRecoveryReport` combine
+  completed measurements, including the font sample, without touching the page
+  or opening a debugging session.
+- `schedule.ts` splits the trace at parser checkpoints and retains the prior
+  deadline when input resumes. In the temporary home, `pty.ts` writes bytes to
+  `block` and the schedule to `requests`. Creating `go` releases Bash to run
+  `writer.ts`. Bash removes `go` after completion. Read `locale` and
+  `emissions` only after that acknowledgement. `protocol.ts` validates the
+  count, byte ranges, deadlines and monotonic send times against the
+  [timing tolerances](baud-to-the-bone-baseline.md#read-the-evidence). The
+  writer starts with auto-install disabled. Keep its imports limited to
+  built-ins and the copied files. The driver uses `writer-locale.ts` to check
+  locale metadata against its locally installed schema library.
+- `visible-verdict.ts` checks the delivered prefix and selects the calibrated
+  frame set before capture. It rejects missing, reordered or stale samples
+  before the driver publishes the visible report.
+- `probe.ts` exposes the installed recorder. `probe-lifecycle.ts` owns
+  installation and teardown. `probe-queries.ts` reads frames, cells and write
+  acknowledgements. `probe-commands.ts` resets the recorder or deliberately
+  corrupts a cell. `probe-handle.ts` releases the renderer handle after each
+  operation. In `test/e2e/terminal-restore-probe.ts`, `installTerminalObserver`
+  preserves production timing. The restore tests use `capture.install` to add
+  the deliberate parser stall.
+- `compare.ts` compares state and frame fingerprints independently.
+  `presentation.ts` samples crops during delivery and checks the settled image
+  against calibrated hashes. The final negative controls mutate the terminal
+  only after the visible measurements finish.
+- `recovery.ts` samples alongside restore. `pressure.ts` checks the one-context
+  limit, restoration and split-pane eviction. `beforeReference` waits for the
+  settled readings before the reference replay resets the terminal. CI tests
+  the decisions with simulated observations. The IceWM scenarios and ten-minute
+  soak are manual. `soak.ts` persists each complete cycle before checking the
+  elapsed time.
+
 ### End-to-end (E2E) tests (layered strategy)
+
+The Linux fast lane includes the bounded real-PTY run from the
+[Electron replay baseline](baud-to-the-bone-baseline.md).
 
 End-to-end tests are split into two lanes and require packaged binaries in
 `dist/`.
@@ -1988,6 +2169,13 @@ Fast lane (required on pull requests):
 
 - Run `bun run test:e2e:fast` (or `bun run test:e2e`).
 - Executes Bun-driven smoke checks in `test/e2e/`.
+- Runs `test/e2e/baud-replay.e2e.test.ts` on Linux with `RUN_E2E=1`. This
+  pinned replay requires a built `dist/app/e2e-entry.mjs`, the Electron binary
+  at `node_modules/electron/dist/electron`, Xvfb, DejaVu Sans Mono and
+  Bitstream Vera Sans and Python 3. The Linux supervisor terminates the Xvfb
+  process group after 115 seconds and reaps detached Electron children before
+  the 120-second test limit. CI archives `dist/tmp/root/test/baud-replay` on
+  success and failure.
 - Runs `test/e2e/terminal-restore.e2e.test.ts` with
   `test/e2e/terminal-restore-probe.ts` on Linux and macOS. These tests require
   a packaged build and `RUN_E2E=1`. The fast lane sets this flag. See the

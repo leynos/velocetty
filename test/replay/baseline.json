@@ -1,0 +1,31 @@
+[
+  {
+    "id": "alternate-screen",
+    "signature": {
+      "cells": "b6c221646edf7ccca047e226230a6b7b01c7b767fd96b459121c521e923274b0",
+      "picture": "584d4b7046e33e2962b5def076d71325a4de8715b26bcb6ba74438e038f13ffd"
+    },
+    "hiddenCursorPicture": "937595aba5a040b3909ccca8f274525a13253e49573b3d3023a5224550525530"
+  },
+  {
+    "id": "wrapped-output",
+    "signature": {
+      "cells": "534ce784090cea2444c08ab19b4d4e0983b43980bc6113e8a85ed5fe5aba0a75",
+      "picture": "c95caccce429a7eed78c07689f8b5d738e8fdc6ee94c5cf5f2934876296560a3"
+    }
+  },
+  {
+    "id": "synchronized-redraw",
+    "signature": {
+      "cells": "437048e783ff7ec72a8958c022d3096ed76f3221b091d7f15ba1c145298ed1b0",
+      "picture": "4f88a3aa6318cd424971115f1d71c116a1a513c8faebb5d0578659fb3135cdfb"
+    }
+  },
+  {
+    "id": "cleanup",
+    "signature": {
+      "cells": "04e69978be3c91811ee4a88d1c285525e8a21db77b125f00b1375a56cce0543a",
+      "picture": "359a9d8fc72e3eabb3e290eee9b38478af1f1bae703f167320c77636ede07db5"
+    }
+  }
+]

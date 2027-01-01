@@ -121,11 +121,11 @@ jobs:
         # after the install steps; a bare `bunx lsc` would fetch the unrelated
         # npm package of that name.
         run: make prove
-      - name: Install libarchive-tools
+      - name: Install libarchive-tools and replay fonts
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libarchive-tools
+          sudo apt-get install -y libarchive-tools fontconfig ttf-bitstream-vera
       - name: Install mdtablefix
         if: runner.os == 'Linux'
         uses: leynos/shared-actions/.github/actions/install-mdtablefix@1b303411d7a667fb0e0054bdc97cb19a9ccc15da
@@ -208,6 +208,9 @@ jobs:
       - name: Install Linux E2E runtime deps
         if: runner.os == 'Linux'
         uses: ./.github/actions/install-linux-e2e-runtime-deps
+      - name: Install the replay display and remaining fonts
+        if: runner.os == 'Linux'
+        run: sudo apt-get install --yes --no-install-recommends xvfb fonts-dejavu-core
       - name: Run fast-lane E2E tests on Linux
         if: runner.os == 'Linux'
         uses: GabrielBB/xvfb-action@b706e4e27b14669b486812790492dc50ca16b465 # v1.7
@@ -226,6 +229,14 @@ jobs:
           ls -la dist/linux-unpacked
           file dist/linux-unpacked/hyper || true
           ldd dist/linux-unpacked/hyper || true
+      - name: Archive Linux fast-lane replay evidence
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: baud-replay-${{ matrix.os }}
+          path: dist/tmp/root/test/baud-replay/
+          retention-days: 7
+          if-no-files-found: warn
       - name: Archive E2E test screenshot
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -364,6 +375,7 @@ jobs:
             -o Dir::Etc::sourcelist="$mixed_arch_sources" \
             -o Dir::Etc::sourceparts=- \
             install -y --no-install-recommends \
+            fontconfig ttf-bitstream-vera \
             qemu-user-static \
             libc6:amd64 \
             libstdc++6:amd64 \
