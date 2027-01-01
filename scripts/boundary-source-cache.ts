@@ -1,4 +1,5 @@
 /** @file Share imports across hard links while keeping each path's boundary rules. */
+import {diagnosticField} from './boundary-diagnostic';
 import path from 'node:path';
 
 type CacheOptions = {
@@ -23,7 +24,8 @@ export function cacheLinkedSources<T>(parse: (file: string) => T, {identityOf}: 
       return result;
     }
     // Different extensions can select incompatible TypeScript grammars.
-    if (entry.extension !== extension) throw new Error(`Conflicting hard-link source extensions at ${file}`);
+    if (entry.extension !== extension)
+      throw new Error(`Conflicting hard-link source extensions at ${diagnosticField(file)}`);
     return entry.result;
   };
 }

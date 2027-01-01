@@ -1,5 +1,6 @@
 #!/usr/bin/env bun
 /** @file Enforces one-way imports across frontend, backend, and shared layers. */
+import {diagnosticField} from './boundary-diagnostic.ts';
 import {lstatSync, readdirSync} from 'node:fs';
 import path from 'node:path';
 import {readBoundaryImports} from './boundary-import-parser.ts';
@@ -207,7 +208,7 @@ const getImportViolation = ({rootDir, filePath, layer, rules, importEntry}) => {
   const relativePath = toNormalizedRelativePath(rootDir, filePath);
   const dispatcherViolation = findDispatcherViolation(relativePath, importSpecifier, isTypeOnly);
   if (dispatcherViolation) {
-    return {file: relativePath, importSpecifier, layer: dispatcherViolation};
+    return {file: path.relative(rootDir, filePath), importSpecifier, layer: dispatcherViolation, reason: null};
   }
 
   if (isAllowedImportException(rootDir, filePath, importSpecifier)) {
@@ -266,7 +267,9 @@ const main = (args = process.argv.slice(2)) => {
     console.error('Package boundary violations found:');
     for (const violation of violations) {
       const suffix = violation.reason === null ? '' : ` (${violation.reason})`;
-      console.error(`- [${violation.layer}] ${violation.file}: ${violation.importSpecifier}${suffix}`);
+      console.error(
+        `- [${violation.layer}] ${diagnosticField(violation.file)}: ${diagnosticField(violation.importSpecifier)}${suffix}`
+      );
     }
     process.exitCode = 1;
     return;

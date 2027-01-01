@@ -4,6 +4,7 @@ import {link, mkdtemp, mkdir, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
+import {diagnosticField} from '../../scripts/boundary-diagnostic';
 import {expect, test} from 'bun:test';
 import {checkPackageBoundaries} from '../../scripts/check-package-boundaries.mjs';
 
@@ -119,6 +120,22 @@ for (const {content, expectedOutput, fixtureName, isRejected, title} of CHECKER_
 }
 
 test(
+  'boundary diagnostics keep control characters inside a single visible record',
+  async () => {
+    // Windows forbids control characters in filenames, but allows them in literals.
+    const file = process.platform === 'win32' ? 'example.ts' : 'example\n\u001B.ts';
+    const result = await checkAppFixture(file, String.raw`import '@frontend/view\nnext\u001B\u0085\u2028end';`);
+    const visibleFile = process.platform === 'win32' ? file : String.raw`example\u{a}\u{1b}.ts`;
+    expect(result.status).toBe(1);
+    expect(result.stderr.trim().split('\n')).toEqual([
+      'Package boundary violations found:',
+      String.raw`- [backend] app${process.platform === 'win32' ? String.raw`\\` : '/'}${visibleFile}: @frontend/view\u{a}next\u{1b}\u{85}\u{2028}end`
+    ]);
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
   'renderer code cannot import backend runtime diagnostics',
   async () => {
     for (const [file, specifier, status] of [
@@ -134,7 +151,9 @@ test(
         );
         const result = runChecker(rootDir);
         expect(result.status).toBe(status);
-        expect(result.stderr).toContain(`[frontend] ${path.normalize(file)}: ${specifier}`);
+        expect(result.stderr).toContain(
+          `[frontend] ${path.normalize(file).replaceAll('\\', String.raw`\\`)}: ${specifier}`
+        );
       } finally {
         await rm(rootDir, {recursive: true, force: true});
       }
@@ -159,7 +178,7 @@ test(
       expect(result.status).toBe(1);
       expect(result.stderr.trim().split('\n')).toEqual([
         'Package boundary violations found:',
-        `- [backend] ${path.join('app', 'source', 'view.ts')}: @frontend/view`
+        `- [backend] ${path.join('app', 'source', 'view.ts').replaceAll('\\', String.raw`\\`)}: @frontend/view`
       ]);
     } finally {
       await rm(root, {recursive: true, force: true});
@@ -181,7 +200,9 @@ test(
       const result = runChecker(root, '--trace-parses');
       expect(result.stdout.trim()).toBe('Parsing boundary source');
       expect(result.status).toBe(1);
-      expect(result.stderr).toContain(`[backend] ${path.join('app', 'view.ts')}: @frontend/view`);
+      expect(result.stderr).toContain(
+        `[backend] ${path.join('app', 'view.ts').replaceAll('\\', String.raw`\\`)}: @frontend/view`
+      );
       expect(result.stderr).not.toContain('[frontend]');
     } finally {
       await rm(root, {recursive: true, force: true});
@@ -195,7 +216,8 @@ test(
   async () => {
     const root = await createFixtureRoot();
     const source = path.join(root, 'lib', 'view.ts');
-    const conflicting = path.join(root, 'app', 'view.tsx');
+    const name = process.platform === 'win32' ? 'view.tsx' : 'view\n\u001B.tsx';
+    const conflicting = path.join(root, 'app', name);
     try {
       await writeFixture(root, 'lib/view.ts', 'export {};\n');
       await mkdir(path.dirname(conflicting), {recursive: true});
@@ -204,7 +226,14 @@ test(
       const result = runChecker(root);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('Conflicting hard-link source extensions');
-      expect(result.stderr).toContain(conflicting);
+      // A child resolves symlinks on Unix but can retain Windows short names.
+      const cwd = spawnSync(process.execPath, ['-e', 'process.stdout.write(process.cwd())'], {
+        cwd: root,
+        encoding: 'utf8'
+      });
+      expect(cwd.status).toBe(0);
+      expect(result.stderr).toContain(diagnosticField(path.join(cwd.stdout, 'app', name)));
+      if (process.platform !== 'win32') expect(result.stderr).not.toContain(conflicting);
     } finally {
       await rm(root, {recursive: true, force: true});
     }
@@ -253,6 +282,98 @@ test.skipIf(process.platform === 'win32')(
       expect(result.stderr.trim().split('\n')).toEqual([
         'Package boundary violations found:',
         '- [backend] app/view.ts: @frontend/view'
+      ]);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a literal escape in a Unix filename remains distinct from an encoded newline',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      for (const name of ['example\n.ts', String.raw`example\u{a}.ts`]) {
+        await writeFixture(root, 'app/' + name, "import '@frontend/view';");
+      }
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim().split('\n').slice(1).toSorted()).toEqual([
+        String.raw`- [backend] app/example\\u{a}.ts: @frontend/view`,
+        String.raw`- [backend] app/example\u{a}.ts: @frontend/view`
+      ]);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'invisible marks and literal escapes remain distinct in import diagnostics',
+  async () => {
+    const result = await checkAppFixture('marks.ts', String.raw`import '@frontend/a\u034Fb\\u{34f}';`);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(String.raw`@frontend/a\u{34f}b\\u{34f}`);
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test.skipIf(process.platform === 'win32')(
+  'dispatcher paths and field delimiters retain distinct spellings',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      for (const file of [String.raw`a\b.ts`, 'a/b.ts']) {
+        await writeFixture(root, 'lib/command-dispatch/' + file, "import 'react';");
+      }
+      await writeFixture(root, 'app/a.ts', "import '@frontend/foo.ts: @frontend/x';");
+      await writeFixture(root, 'app/a.ts: @frontend/foo.ts', "import '@frontend/x';");
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      const records = result.stderr.trim().split('\n').slice(1);
+      expect(new Set(records).size).toBe(4);
+      expect(result.stderr).toContain(String.raw`lib/command-dispatch/a\\b.ts: react`);
+      expect(result.stderr).toContain('lib/command-dispatch/a/b.ts: react');
+      expect(records.every((record) => record.split(': ').length === 2)).toBe(true);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'UTF-8 output distinguishes lone surrogates and reason delimiters',
+  async () => {
+    const result = await checkAppFixture(
+      'text.ts',
+      String.raw`import '@frontend/a (b'; import '@frontend/\ud800'; import '@frontend/\ufffd';`
+    );
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(String.raw`@frontend/a \u{28}b`);
+    expect(result.stderr).not.toContain(' (');
+    expect(result.stderr).toContain(String.raw`@frontend/\u{d800}`);
+    expect(result.stderr).toContain('@frontend/\uFFFD');
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'dispatcher paths use native separators in diagnostics',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      await writeFixture(root, 'lib/command-dispatch/nested/file.ts', "import 'react';");
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      const separator = process.platform === 'win32' ? String.raw`\\` : '/';
+      const file = ['lib', 'command-dispatch', 'nested', 'file.ts'].join(separator);
+      expect(result.stderr.trim().split('\n')).toEqual([
+        'Package boundary violations found:',
+        `- [the dispatcher core must not import React] ${file}: react`
       ]);
     } finally {
       await rm(root, {recursive: true, force: true});
