@@ -899,9 +899,16 @@ a `MemoryConfigFileSystem` that records every write, so a test can assert that
 a refused edit never reached disk. `writeConfigEdit` retries the whole critical
 section; the policy, its counter, and its bounded lines live in
 `app/config/config-write-retry.ts` (`classifyWriteFailure`, `recordRetry`,
-`recordFailure`). The plugin runtime uses `writeConfigEditSync`, one pass,
-because it persists during module evaluation; it is the writer's second adapter
-path, and its only policy exemption is the plugin namespace.
+`recordFailure`). The shared pure decision in
+`app/config/transient-retry-policy.ts` also drives keybindings rename retries;
+its Dafny proof covers the pure integer decision, while generated executable
+traces compare both wrapper loops, reports, counters and operation counts with
+an independent oracle at immediate success, exhaustion and unknown-error
+boundaries. The proof does not verify the adapter loops; the trusted boundary
+and the open wrapper proof obligation are recorded under issue #356 in the
+configuration architecture. The plugin runtime uses `writeConfigEditSync`, one
+pass, because it persists during module evaluation; it is the writer's second
+adapter path, and its only policy exemption is the plugin namespace.
 
 `createWriteQueue` in `app/settings/write-queue.ts` serializes settings writes.
 Every write submitted to the queue starts after the one before it settles, a

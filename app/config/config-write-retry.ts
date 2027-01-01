@@ -9,40 +9,29 @@
  */
 import type {ConfigMetrics} from './config-metrics';
 import {boundedErrorCode, describeError, errorCode} from '../utils/error-code';
+import {classifyFileRefusal, decideRetry, type RetryPolicy} from './transient-retry-policy';
 
-/** How many attempts one edit may take, including the first. */
-export const MAX_ATTEMPTS = 3;
+/** Three whole edit attempts, with asynchronous 50 ms then 100 ms gaps. */
+const CONFIG_RETRY_POLICY: RetryPolicy = {maxAttempts: 3, gapMs: 50, schedule: 'linear'};
+export const MAX_ATTEMPTS = CONFIG_RETRY_POLICY.maxAttempts;
 
-/** The errnos a second attempt can clear: a file another process still holds. */
-const RETRYABLE_CODES = new Set(['EBUSY', 'EPERM', 'EACCES']);
-
-/** What one failed attempt means for the caller. */
-export type WriteFailureKind = 'missing' | 'retry' | 'failed';
-
-/**
- * Decides whether a failed attempt may be retried.
- *
- * @param code - The error code, when the failure carried one.
- * @param attempt - The one-based number of the attempt that just failed.
- * @returns True when another attempt is both safe and available.
- */
-const shouldRetry = (code: string | undefined, attempt: number): boolean =>
-  code !== undefined && RETRYABLE_CODES.has(code) && attempt < MAX_ATTEMPTS;
+/** One failure's terminal or retry decision for the config writer. */
+export type WriteFailureKind =
+  | {readonly kind: 'missing'}
+  | {readonly kind: 'failed'}
+  | {readonly kind: 'retry'; readonly nextAttempt: number; readonly waitMs: number};
 
 /**
- * Classifies one failed attempt.
+ * Classifies one failed whole-edit attempt, preserving ENOENT's refusal.
  *
- * @param error - Whatever the attempt threw.
- * @param attempt - The one-based number of the attempt that just failed.
- * @returns `missing` for ENOENT, `retry` when another attempt is allowed, and
- * `failed` otherwise.
+ * @example
+ * classifyWriteFailure({code: 'EBUSY'}, 1); // {kind: 'retry', nextAttempt: 2, waitMs: 50}
  */
 export const classifyWriteFailure = (error: unknown, attempt: number): WriteFailureKind => {
-  const code = errorCode(error);
-  if (code === 'ENOENT') {
-    return 'missing';
-  }
-  return shouldRetry(code, attempt) ? 'retry' : 'failed';
+  const refusal = classifyFileRefusal(errorCode(error));
+  if (refusal === 'missing') return {kind: 'missing'};
+  const decision = decideRetry(refusal, attempt, CONFIG_RETRY_POLICY);
+  return decision.kind === 'retry' ? decision : {kind: 'failed'};
 };
 
 /** The parts of the writer's dependencies a retry reports and waits through. */
@@ -62,12 +51,18 @@ export type RetryReporter = {
  * @param dependencies - The writer's counters, line sink, and clock.
  * @param error - The failure that will be retried.
  * @param attempt - The one-based number of the attempt that just failed.
+ * @param waitMs - The delay selected by the shared retry decision.
  */
-export const recordRetry = async (dependencies: RetryReporter, error: unknown, attempt: number): Promise<void> => {
+export const recordRetry = async (
+  dependencies: RetryReporter,
+  error: unknown,
+  attempt: number,
+  waitMs: number
+): Promise<void> => {
   dependencies.reporting.metrics?.increment('settingsWriteRetries');
   // Only the errno and the attempt number: a key, a path, and the text are user data.
   dependencies.reporting.log(`config writer retry attempt=${attempt} code=${boundedErrorCode(error) ?? 'unknown'}`);
-  await dependencies.ports.sleep(attempt * 50);
+  await dependencies.ports.sleep(waitMs);
 };
 
 /**
