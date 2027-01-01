@@ -8,6 +8,7 @@ import {OutputRegistry} from '../../lib/utils/output-registry';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
 import {utf8ByteLength} from '@shared/utf8-byte-length';
 import {isObject} from '@shared/types/guards';
+import {acceptedOffsetTotal} from './accepted-offset-total';
 
 const noop = () => {};
 type FixtureOutputAction = {type: string; uid: string; data: string; now: number};
@@ -81,7 +82,11 @@ function createPluginStore(
       tracker.acknowledgements.push(bytes);
       tracker.flow.acknowledge(bytes);
     },
-    diagnostics: {reportPluginFailure: () => tracker.failures.push('failed'), rejectOutputOffset: noop}
+    diagnostics: {
+      reportPluginFailure: () => tracker.failures.push('failed'),
+      rejectOutputOffset: noop,
+      reportOffsetExhaustion: noop
+    }
   };
   const writer = createWriteMiddleware(wiring);
   const sourceOffsets: Array<number | undefined> = [];
@@ -100,8 +105,9 @@ function createPluginStore(
   return {store, sourceOffsets};
 }
 function sourceRequest(output: TerminalOutput, flow: SessionOutputFlow, data: string) {
-  const offset = output.recordReceivedBytes(data);
-  flow.recordProduced(utf8ByteLength(data));
+  const offset = acceptedOffsetTotal(output.recordReceivedBytes(data));
+  const production = flow.recordProduced(utf8ByteLength(data));
+  if (production.kind !== 'accepted') throw new Error('Expected source production to be accepted');
   const action = {type: 'SESSION_PTY_DATA', uid: 'session', data, now: 1, outputBytes: offset};
   return {action, offset};
 }

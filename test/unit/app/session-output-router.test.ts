@@ -1,10 +1,12 @@
 /** @file Main-process output IPC routing and lifecycle. */
-import {describe, expect, test} from 'bun:test';
+import {describe, expect, mock, test} from 'bun:test';
+import {createOffsetSeededChannelFactory} from '../../testUtils/seed-output-offset';
 import fc from 'fast-check';
 import {fastCheckRunCount} from '../../testUtils/fast-check-runs';
 import {asSessionId} from '../../../app/utils/shared-ids';
+import type {SessionOutputChannelFactory, SessionOutputExhaustionHandler} from '../../../app/session-output-router';
 
-import {SessionOutputRouter} from '../../../app/session-output-router';
+import {createSessionOutputExhaustionHandler, SessionOutputRouter} from '../../../app/session-output-router';
 import {OUTPUT_HIGH_WATER_BYTES, OUTPUT_LOW_WATER_BYTES} from '../../../app/session-output-flow';
 import type {SessionOutputRouterDiagnostics, SessionOutputTransition} from '../../../app/session-output-router';
 import type {BackpressureWarning, SessionOutputBarrierOutcome} from '../../../app/runtime/output-diagnostics';
@@ -30,12 +32,14 @@ class FakeSession {
   private readonly listeners = new Map<string, (data?: string) => void>();
 
   constructor(readonly uid: string) {}
+  exitCalls = 0;
 
   on(event: 'data' | 'exit' | 'pty ready', listener: (data?: string) => void): void {
     this.listeners.set(event, listener);
   }
 
   exit(): void {
+    this.exitCalls += 1;
     this.listeners.get('exit')?.();
   }
 
@@ -63,13 +67,18 @@ class FakeSession {
 const createRouter = (
   rpc: FakeRpc,
   transitions: SessionOutputTransition[],
-  diagnostics?: SessionOutputRouterDiagnostics
+  options: {
+    diagnostics?: SessionOutputRouterDiagnostics;
+    onExhausted?: SessionOutputExhaustionHandler;
+    channelFactory?: SessionOutputChannelFactory;
+  } = {}
 ) => {
   const router = new SessionOutputRouter(
     (data) => rpc.emit('session data', data),
     (payload) => rpc.emit('session output barrier', payload),
     (transition) => transitions.push(transition),
-    diagnostics
+    options.diagnostics,
+    {onOutputOffsetExhausted: options.onExhausted, channelFactory: options.channelFactory}
   );
   router.register(rpc);
   return router;
@@ -103,6 +112,7 @@ describe('SessionOutputRouter', () => {
 
     rpc.dispatch('session output ack', {uid: '1324d240-5712-49d5-936e-a35b9896629e', bytes: OUTPUT_HIGH_WATER_BYTES});
     rpc.dispatch('session output ack', {uid, bytes: -1});
+    expect(session.exitCalls).toBe(0);
     expect(session.pty.resumeCount).toBe(0);
     rpc.dispatch('session output ack', {uid, bytes: OUTPUT_HIGH_WATER_BYTES});
     expect(session.pty.resumeCount).toBe(1);
@@ -112,6 +122,52 @@ describe('SessionOutputRouter', () => {
       acknowledgedBytes: 0,
       pendingBytes: OUTPUT_HIGH_WATER_BYTES
     });
+  });
+
+  test('terminates only the exhausted session and leaves its peer writable', () => {
+    const rpc = new FakeRpc();
+    const session = new FakeSession('33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2');
+    const peer = new FakeSession('1324d240-5712-49d5-936e-a35b9896629e');
+    const router = createRouter(rpc, [], {
+      onExhausted: createSessionOutputExhaustionHandler(new Map([[session.uid, session]])),
+      channelFactory: createOffsetSeededChannelFactory(session.uid, Number.MAX_SAFE_INTEGER)
+    });
+    router.attach(session.uid, session);
+    router.attach(peer.uid, peer);
+
+    session.emitData('unrepresentable');
+    session.emitData('late');
+    peer.emitData('still live');
+
+    expect(session.exitCalls).toBe(1);
+    expect(peer.exitCalls).toBe(0);
+    expect(rpc.sent).toEqual([{event: 'session data', payload: `${peer.uid}still live`}]);
+  });
+
+  test('an exhausted stale channel cannot terminate a replacement session', () => {
+    const rpc = new FakeRpc();
+    const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
+    const stale = new FakeSession(uid);
+    const current = new FakeSession(uid);
+    const sessions = new Map([[uid, stale]]);
+    const onExhausted = mock(createSessionOutputExhaustionHandler(sessions));
+    const router = createRouter(rpc, [], {
+      onExhausted,
+      channelFactory: createOffsetSeededChannelFactory(uid, Number.MAX_SAFE_INTEGER, 0)
+    });
+    router.attach(uid, stale);
+    // The owner has changed, but the previous channel can still deliver its final data.
+    sessions.set(uid, current);
+    stale.emitData('exhausted');
+    expect(onExhausted).toHaveBeenCalledWith(uid, stale);
+    router.attach(uid, current);
+
+    stale.emitData('must be ignored');
+    current.emitData('current');
+
+    expect(stale.exitCalls).toBe(0);
+    expect(current.exitCalls).toBe(0);
+    expect(rpc.sent).toEqual([{event: 'session data', payload: `${uid}current`}]);
   });
 
   test('natural exit retires the session before late data or restore requests arrive', () => {
@@ -162,7 +218,7 @@ describe('SessionOutputRouter', () => {
       recordRejectedIpc: (event) => warnings.push(event),
       beginSessionOutputBarrier: () => (outcome) => outcomes.push(outcome)
     };
-    const router = createRouter(rpc, [], diagnostics);
+    const router = createRouter(rpc, [], {diagnostics});
     const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
     const session = new FakeSession(uid);
     router.attach(uid, session);

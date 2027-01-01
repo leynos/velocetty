@@ -22,6 +22,11 @@ import type {OutputTerminal} from '../../lib/utils/terminal-output';
 import {OutputRegistry} from '../../lib/utils/output-registry';
 const outputs = new OutputRegistry();
 const noPaint = () => {};
+const outputDiagnostics = {
+  rejectOutputOffset: noPaint,
+  reportOffsetExhaustion: noPaint,
+  reportPluginFailure: noPaint
+};
 import {beforeEach, describe, expect, spyOn, test} from 'bun:test';
 
 import {asProfileId, asSessionId, type Session} from '@shared/types/common';
@@ -104,6 +109,7 @@ const registerBootstrapTransportListeners = () => {
 
   return registerTransportListeners({
     outputs,
+    outputDiagnostics,
     actions: createBootstrapActions(),
     plugins,
     store,
@@ -131,7 +137,7 @@ describe('bootstrap transport event wiring', () => {
     const uid = '01234567-89ab-cdef-0123-456789abcdef';
     const originalActions = createBootstrapActions();
     const actions = {...originalActions, sessionActions: {...originalActions.sessionActions, addSessionData}};
-    registerTransportListeners({actions, outputs, plugins, store, transport});
+    registerTransportListeners({actions, outputs, outputDiagnostics, plugins, store, transport});
     const acknowledgements: number[] = [];
     const writer = createStore(
       (state = 0) => state,
@@ -139,7 +145,7 @@ describe('bootstrap transport event wiring', () => {
         createWriteMiddleware({
           outputs,
           acknowledge: (_uid, bytes) => acknowledgements.push(bytes),
-          diagnostics: {reportPluginFailure: noPaint, rejectOutputOffset: noPaint}
+          diagnostics: outputDiagnostics
         })
       )
     );
@@ -273,6 +279,7 @@ describe('bootstrap transport event wiring', () => {
 
     const cleanup = registerTransportListeners({
       outputs,
+      outputDiagnostics,
       actions: createBootstrapActions(),
       plugins,
       store,
@@ -313,6 +320,7 @@ describe('bootstrap transport event wiring', () => {
     expect(() =>
       registerTransportListeners({
         outputs,
+        outputDiagnostics,
         actions: createBootstrapActions(),
         plugins,
         store,
@@ -355,6 +363,7 @@ describe('bootstrap transport event wiring', () => {
       expect(() =>
         registerTransportListeners({
           outputs,
+          outputDiagnostics,
           actions: createBootstrapActions(),
           plugins,
           store,
@@ -400,6 +409,7 @@ describe('bootstrap transport event wiring', () => {
     clearDispatch();
 
     const uid = '01234567-89ab-cdef-0123-456789abcdef';
+    getListener(TransportEvent.SessionAdd)(createMockSession({uid}));
     getListener(TransportEvent.SessionData)(`${uid}hello world`);
 
     expect(recordedCalls).toContainEqual({
@@ -622,8 +632,8 @@ describe('bootstrap transport event wiring', () => {
     clearDispatch();
 
     getListener(TransportEvent.Ready)(null);
-    getListener(TransportEvent.SessionAdd)(createMockSession({uid: 'seq-1', pid: 200}));
     const uid = '01234567-89ab-cdef-0123-456789abcdef';
+    getListener(TransportEvent.SessionAdd)(createMockSession({uid, pid: 200}));
     getListener(TransportEvent.SessionData)(`${uid}initial output`);
     getListener(TransportEvent.UpdateAvailable)({
       releaseName: 'v1.0.0',
@@ -651,6 +661,7 @@ describe('bootstrap transport event wiring', () => {
 
     const uid = '01234567-89ab-cdef-0123-456789abcdef';
     const count = 100;
+    getListener(TransportEvent.SessionAdd)(createMockSession({uid}));
 
     for (let index = 0; index < count; index += 1) {
       getListener(TransportEvent.SessionData)(`${uid}chunk-${index}`);
@@ -671,8 +682,8 @@ describe('bootstrap transport event wiring', () => {
     clearDispatch();
 
     getListener(TransportEvent.Ready)(null);
-    getListener(TransportEvent.SessionAdd)(createMockSession({uid: 'prereq-1', shell: '/bin/zsh', pid: 300}));
     const uid = '01234567-89ab-cdef-0123-456789abcdef';
+    getListener(TransportEvent.SessionAdd)(createMockSession({uid, shell: '/bin/zsh', pid: 300}));
     getListener(TransportEvent.SessionData)(`${uid}post-ready output`);
 
     expect(recordedCalls.map(({creator}) => creator)).toEqual([
@@ -683,7 +694,7 @@ describe('bootstrap transport event wiring', () => {
     ]);
     expect(recordedCalls).toContainEqual({
       creator: 'addSession',
-      args: [{uid: 'prereq-1', shell: '/bin/zsh', pid: 300, profile: 'default'}]
+      args: [{uid, shell: '/bin/zsh', pid: 300, profile: 'default'}]
     });
     expect(recordedCalls).toContainEqual({
       creator: 'addSessionData',

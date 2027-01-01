@@ -7,6 +7,7 @@ import {TerminalOutput} from '../../lib/utils/terminal-output';
 import {PTY_BATCH_MAX_BYTES} from '../../app/constants/runtime-telemetry';
 import DataBatcher from '../../app/session-data-batcher';
 import {sessionOutputByteLength} from '../../app/session-output-protocol';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 
 const uid = '終端';
 const encoder = new TextEncoder();
@@ -34,7 +35,7 @@ function checkFrames(parts: string[], flushEach: boolean) {
     const count = encoder.encode(source).length;
     expect(sessionOutputByteLength({uid, data})).toBe(count);
     prefix += count;
-    expect(output.recordReceivedBytes(source)).toBe(prefix);
+    expect(acceptedOffsetTotal(output.recordReceivedBytes(source))).toBe(prefix);
   }
 }
 
@@ -76,7 +77,7 @@ test('a scalar at a storage boundary is counted exactly once', () => {
   expect(sessionOutputByteLength({uid, data: 'wrong' + value})).toBeUndefined();
 });
 
-for (const name of ['utf8-byte-length', 'output-byte-accounting']) {
+for (const name of ['utf8-byte-length', 'output-byte-accounting', 'offset-policy', 'offset-admission']) {
   test(`standalone app uses the shared ${name} source`, async () => {
     const source = await readFile(`shared/src/${name}.ts`, 'utf8');
     const generated = await readFile(`app/utils/${name}.ts`, 'utf8');

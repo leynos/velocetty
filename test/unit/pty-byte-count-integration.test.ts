@@ -15,6 +15,7 @@ import {createBootstrapActions, plugins} from '../testUtils/bootstrap-transport-
 import {registerModuleMock} from '../testUtils/mock-module';
 import type {IpcCommands, MainEvents, RendererEvents} from '@shared/types/common';
 import type {RendererCommandTransport} from '@shared/types/transport';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 
 const uid = '33f4a8f4-4f89-4bcf-b7e8-0c929a3799f2';
 const noSchedule = () => () => {};
@@ -90,10 +91,11 @@ class RendererTransportFixture implements RendererCommandTransport {
 class RecordingOutputRegistry extends OutputRegistry {
   readonly receivedOffsets: number[] = [];
 
-  override reserveSourceBytes(sessionUid: string, data: string): number {
-    const offset = super.reserveSourceBytes(sessionUid, data);
+  override reserveSourceBytes(sessionUid: string, data: string) {
+    const result = super.reserveSourceBytes(sessionUid, data);
+    const offset = acceptedOffsetTotal(result);
     this.receivedOffsets.push(offset);
-    return offset;
+    return result;
   }
 }
 
@@ -102,6 +104,9 @@ const createSessionSource = () => {
   const session: SessionOutputSession = {
     batcher: null,
     pty: null,
+    exit() {
+      throw new Error('Representable split input must keep the session open');
+    },
     on(event, listener) {
       listeners.set(event, listener);
     }
@@ -179,7 +184,11 @@ const exerciseSplitPair = (
           acknowledgements.push({uid: sessionUid, bytes});
           rpcListeners.get('session output ack')?.({uid: sessionUid, bytes});
         },
-        diagnostics: {reportPluginFailure: () => {}, rejectOutputOffset: () => {}}
+        diagnostics: {
+          reportPluginFailure: () => {},
+          rejectOutputOffset: () => {},
+          reportOffsetExhaustion: () => {}
+        }
       }),
       effects
     )
@@ -192,7 +201,14 @@ const exerciseSplitPair = (
     },
     getState: () => ({ui: {bellSound: null}, settingsTab: {isActive: false}})
   };
-  const dispose = registerTransportListeners({actions, plugins, store, transport: rendererTransport, outputs});
+  const dispose = registerTransportListeners({
+    actions,
+    plugins,
+    store,
+    transport: rendererTransport,
+    outputs,
+    outputDiagnostics: {rejectOutputOffset: () => {}, reportOffsetExhaustion: () => {}, reportPluginFailure: () => {}}
+  });
 
   const terminalWrites = attachRecordingTerminal(outputs);
   const frames: string[] = [];

@@ -52,6 +52,8 @@ describe('BackpressureDiagnostics', () => {
       reapplies: 0,
       invalidPayloads: 0,
       outOfRangeAcks: 0,
+      mainOutputOffsetExhaustions: 0,
+      rendererOutputOffsetExhaustions: 0,
       lastPendingBytes: 540_000,
       peakPendingBytes: 540_000,
       suppressedInfoLogs: 9999,
@@ -140,5 +142,22 @@ describe('BackpressureDiagnostics', () => {
     });
     disabled.beginSessionOutputBarrier()('session-closed');
     expect(clockCalls).toBe(0);
+  });
+
+  test('counts output offset exhaustion by side and emits only the fixed warning fields', () => {
+    const fixture = createDiagnostics();
+    fixture.diagnostics.recordRejectedIpc({category: 'output-offset-exhausted', side: 'main'});
+    fixture.diagnostics.recordRejectedIpc({category: 'output-offset-exhausted', side: 'renderer'});
+    expect(fixture.warn).toEqual([{category: 'output-offset-exhausted', side: 'main'}]);
+    expect(fixture.diagnostics.snapshot()).toMatchObject({
+      mainOutputOffsetExhaustions: 1,
+      rendererOutputOffsetExhaustions: 1,
+      suppressedWarningLogs: 1
+    });
+    expect(JSON.stringify(fixture.warn)).not.toContain('uid');
+
+    fixture.advance(1000);
+    fixture.diagnostics.recordRejectedIpc({category: 'output-offset-exhausted', side: 'renderer'});
+    expect(fixture.warn.at(-1)).toEqual({category: 'output-offset-exhausted', side: 'renderer'});
   });
 });

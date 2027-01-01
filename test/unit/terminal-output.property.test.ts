@@ -4,6 +4,7 @@ import fc from 'fast-check';
 import {TerminalOutput, type OutputTerminal} from '../../lib/utils/terminal-output';
 import {utf8ByteLength} from '@shared/utf8-byte-length';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 
 const PROPERTY_SEED = 3_162_026;
 const noop = () => {};
@@ -67,7 +68,7 @@ test('random parser completions acknowledge only completed cumulative source off
       let totalBytes = 0;
       for (const chunk of chunks) {
         totalBytes += Buffer.byteLength(chunk, 'utf8');
-        const sourceBytes = output.recordReceivedBytes(chunk);
+        const sourceBytes = acceptedOffsetTotal(output.recordReceivedBytes(chunk));
         output.write({
           data: chunk,
           acknowledge: (bytes) => acknowledged.push(bytes),
@@ -135,7 +136,7 @@ async function runRestoreSequence(steps: RestoreOperation[]) {
   const actions: Record<(typeof RESTORE_OPERATIONS)[number], RestoreAction> = {
     write: (step) => {
       if (closed) return;
-      received = output.recordReceivedBytes(step.data);
+      received = acceptedOffsetTotal(output.recordReceivedBytes(step.data));
       pending.push(received);
       output.write({
         data: step.data,

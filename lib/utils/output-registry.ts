@@ -1,5 +1,6 @@
 /** @file Renderer-owned session output handles with an explicit lifetime. */
 import {TerminalOutput} from './terminal-output';
+import type {OffsetDecision} from '@shared/offset-policy';
 
 /** Owns output handles for one renderer.
  * Example: const outputs = new OutputRegistry(); outputs.ensureSession(uid).write(request).
@@ -17,10 +18,12 @@ export class OutputRegistry {
     return output;
   }
   /** Reserves transport bytes once before plugins transform a source batch.
-   * Example: outputs.reserveSourceBytes(uid, data) returns its cumulative offset.
+   * Example: outputs.reserveSourceBytes(uid, data) returns an accepted offset.
    */
-  reserveSourceBytes(uid: string, data: string): number {
-    return this.ensureSession(uid).recordReceivedBytes(data);
+  reserveSourceBytes(uid: string, data: string): OffsetDecision {
+    const output = this.outputs.get(uid);
+    if (!output) return {kind: 'refused', reason: 'closed', total: 0};
+    return output.recordReceivedBytes(data);
   }
   /** Finds an existing handle. Example: outputs.lookup(uid)?.barrier(token, bytes). */
   lookup(uid: string): TerminalOutput | undefined {

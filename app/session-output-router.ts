@@ -1,5 +1,7 @@
 /** @file Adapts renderer output IPC to per-session output channels. */
+import {isObject, isString} from './utils/runtime-guards';
 import {SessionOutputChannel} from './session-output-channel';
+import type {SessionOutputChannelPorts} from './session-output-channel';
 import {
   parseOutputAcknowledgement,
   parseOutputRestoreRequest,
@@ -19,11 +21,13 @@ export type SessionOutputTransition = OutputFlowState & {
 export type SessionOutputSession = {
   batcher: {flush(): void} | null;
   pty: {pause(): void; resume(): void} | null;
+  exit(): void;
   on(event: 'data' | 'exit' | 'pty ready', listener: (data?: string) => void): void;
 };
 
 type SessionOutputData = {
   uid: string;
+  session: SessionOutputSession;
   channel: SessionOutputChannel;
   data: string | undefined;
 };
@@ -37,6 +41,33 @@ export type SessionOutputRouterDiagnostics = Pick<
   BackpressureDiagnosticsPort,
   'recordRejectedIpc' | 'beginSessionOutputBarrier'
 >;
+export type SessionOutputChannelFactory = (uid: string, ports: SessionOutputChannelPorts) => SessionOutputChannel;
+export type SessionOutputExhaustionHandler = (uid: string, session: SessionOutputSession) => void;
+export type SessionOutputRouterOptions = {
+  onOutputOffsetExhausted?: SessionOutputExhaustionHandler | undefined;
+  channelFactory?: SessionOutputChannelFactory | undefined;
+};
+
+/**
+ * Resolve a renderer exit request against the current window sessions.
+ * For example, an exit for an already removed pane leaves its peers running.
+ */
+export function createSessionExitHandler(sessions: ReadonlyMap<string, SessionOutputSession>) {
+  return (request: unknown) => {
+    if (!isObject(request) || !('uid' in request)) return;
+    const {uid} = request;
+    if (isString(uid)) sessions.get(uid)?.exit();
+  };
+}
+
+/** Creates a stale-safe exit callback. Example: replacing a session keeps the replacement alive. */
+export function createSessionOutputExhaustionHandler(
+  sessions: ReadonlyMap<string, SessionOutputSession>
+): SessionOutputExhaustionHandler {
+  return (uid, expectedSession) => {
+    if (sessions.get(uid) === expectedSession) expectedSession.exit();
+  };
+}
 
 const noopDiagnostics: SessionOutputRouterDiagnostics = {
   recordRejectedIpc: () => {},
@@ -57,13 +88,19 @@ const noopDiagnostics: SessionOutputRouterDiagnostics = {
  */
 export class SessionOutputRouter {
   private readonly channels = new Map<string, SessionOutputChannel>();
+  private readonly onOutputOffsetExhausted: SessionOutputExhaustionHandler;
+  private readonly channelFactory: SessionOutputChannelFactory;
 
   constructor(
     private readonly emitData: (data: string) => void,
     private readonly emitBarrier: (payload: {uid: SessionId; token: number; bytes: number}) => void,
     private readonly reportTransition?: (transition: SessionOutputTransition) => void,
-    private readonly diagnostics: SessionOutputRouterDiagnostics = noopDiagnostics
-  ) {}
+    private readonly diagnostics: SessionOutputRouterDiagnostics = noopDiagnostics,
+    options: SessionOutputRouterOptions = {}
+  ) {
+    this.onOutputOffsetExhausted = options.onOutputOffsetExhausted ?? (() => {});
+    this.channelFactory = options.channelFactory ?? ((_uid, ports) => new SessionOutputChannel(ports));
+  }
 
   register(rpc: SessionOutputRpc): void {
     rpc.on('session output ack', (payload) => this.handleAcknowledgement(payload));
@@ -100,7 +137,7 @@ export class SessionOutputRouter {
   }
 
   private createChannel(uid: string, session: SessionOutputSession): SessionOutputChannel {
-    return new SessionOutputChannel({
+    return this.channelFactory(uid, {
       setPaused: (paused) => {
         if (paused) session.pty?.pause();
         else session.pty?.resume();
@@ -113,7 +150,7 @@ export class SessionOutputRouter {
 
   private bindSessionEvents(uid: string, session: SessionOutputSession, channel: SessionOutputChannel): void {
     session.on('data', (data) => {
-      this.forwardSessionData({uid, channel, data});
+      this.forwardSessionData({uid, session, channel, data});
     });
     session.on('pty ready', () => {
       if (this.isCurrent(uid, channel)) channel.reapplyPause();
@@ -123,11 +160,22 @@ export class SessionOutputRouter {
     });
   }
 
-  private forwardSessionData({uid, channel, data}: SessionOutputData): void {
+  private forwardSessionData({uid, session, channel, data}: SessionOutputData): void {
     if (!this.isCurrent(uid, channel)) return;
     const bytes = sessionOutputByteLength({uid, data});
     if (bytes === undefined || data === undefined) return;
-    channel.recordProduced(bytes);
+    const result = channel.recordProduced(bytes);
+    if (result.kind === 'refused') {
+      if (!this.isCurrent(uid, channel)) return;
+      if (result.reason === 'exhausted') {
+        this.close(uid, channel);
+        this.diagnostics.recordRejectedIpc({category: 'output-offset-exhausted', side: 'main'});
+        this.onOutputOffsetExhausted(uid, session);
+      } else if (result.reason === 'invalid') {
+        this.diagnostics.recordRejectedIpc({category: 'invalid-payload'});
+      }
+      return;
+    }
     this.emitData(data);
   }
 

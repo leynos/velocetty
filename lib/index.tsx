@@ -101,6 +101,7 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
 
   startRendererApplication({
     outputs,
+    outputDiagnostics: writeDiagnostics,
     actions: {
       addNotificationMessage,
       init,

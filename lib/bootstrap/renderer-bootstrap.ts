@@ -1,11 +1,12 @@
 /** @file Extracts renderer bootstrap wiring into injectable helpers for tests. */
 import type {configOptions} from '@shared/types/config';
-import type {RendererEvents} from '@shared/types/common';
+import {asSessionId, type RendererEvents} from '@shared/types/common';
 import type {RendererCommandTransport} from '@shared/types/transport';
 import {z} from 'zod';
 import type {HyperDispatch} from '../../typings/hyper';
 
 import type {OutputRegistry} from '../utils/output-registry';
+import type {OutputWriteDiagnosticsPort} from '../utils/output-write-diagnostics';
 
 const noop = () => {};
 
@@ -99,6 +100,7 @@ type WindowLike = WindowGlobalsLike &
 
 export type RendererBootstrapDependencies<Store extends StoreLike = StoreLike> = {
   outputs: OutputRegistry;
+  outputDiagnostics: OutputWriteDiagnosticsPort;
   actions: BootstrapActionModules;
   config: ConfigModuleLike;
   configureStore: () => Store;
@@ -230,7 +232,7 @@ const cleanupTransportListenerRemovers = (
 
 type RendererTransportRegistrationDependencies = {outputs: OutputRegistry} & Pick<
   RendererBootstrapDependencies,
-  'actions' | 'plugins'
+  'actions' | 'plugins' | 'transport' | 'outputDiagnostics'
 > & {
     store: StoreLike;
   };
@@ -242,7 +244,7 @@ type RendererTransportRegister = <Event extends keyof RendererEvents>(
 
 const registerRendererTransportEventHandlers = (
   register: RendererTransportRegister,
-  {actions, plugins, store, outputs}: RendererTransportRegistrationDependencies
+  {actions, plugins, store, transport, outputs, outputDiagnostics}: RendererTransportRegistrationDependencies
 ): void => {
   /** Whether the settings tab, not a terminal, owns input right now. */
   const isSettingsSurfaceActive = (): boolean => store.getState().settingsTab.isActive;
@@ -279,8 +281,17 @@ const registerRendererTransportEventHandlers = (
   register('session data', (data) => {
     const uid = data.slice(0, 36);
     const content = data.slice(36);
-    const outputBytes = outputs.reserveSourceBytes(uid, content);
-    store.dispatch(actions.sessionActions.addSessionData({uid, data: content, outputBytes}));
+    const reservation = outputs.reserveSourceBytes(uid, content);
+    if (reservation.kind === 'refused') {
+      if (reservation.reason === 'invalid') outputDiagnostics.rejectOutputOffset();
+      if (reservation.reason === 'exhausted') {
+        outputs.close(uid);
+        outputDiagnostics.reportOffsetExhaustion();
+        transport.emit('exit', {uid: asSessionId(uid)});
+      }
+      return;
+    }
+    store.dispatch(actions.sessionActions.addSessionData({uid, data: content, outputBytes: reservation.total}));
   });
   register('session data send', ({uid, data, escaped}) => {
     store.dispatch(actions.sessionActions.sendSessionData({uid, data, escaped}));
@@ -560,8 +571,9 @@ export const registerRendererTransportListeners = ({
   plugins,
   store,
   transport,
-  outputs
-}: Pick<RendererBootstrapDependencies, 'actions' | 'plugins' | 'transport' | 'outputs'> & {
+  outputs,
+  outputDiagnostics
+}: Pick<RendererBootstrapDependencies, 'actions' | 'plugins' | 'transport' | 'outputs' | 'outputDiagnostics'> & {
   store: StoreLike;
 }): (() => void) => {
   const removers: Array<() => void> = [];
@@ -596,7 +608,7 @@ export const registerRendererTransportListeners = ({
   };
 
   try {
-    registerRendererTransportEventHandlers(register, {actions, plugins, store, outputs});
+    registerRendererTransportEventHandlers(register, {actions, plugins, store, transport, outputs, outputDiagnostics});
   } catch (error) {
     outputs.closeAll();
     const rollbackErrors = cleanupTransportListenerRemovers(removers, 'transport listener removal (rollback)');
@@ -657,7 +669,8 @@ export const startRendererApplication = <Store extends StoreLike>(
       plugins: dependencies.plugins,
       store,
       transport: dependencies.transport,
-      outputs: dependencies.outputs
+      outputs: dependencies.outputs,
+      outputDiagnostics: dependencies.outputDiagnostics
     });
     mountedApp = dependencies.mountApp(store);
   } catch (error) {

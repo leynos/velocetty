@@ -1,4 +1,5 @@
 /** @file Models the ordered visibility barrier for restored terminal output. */
+import {isOutputByteOffset} from '@shared/offset-admission';
 export const RESTORE_TIMEOUT_MS = 2000;
 
 export type RestoreRequest = {kind: 'request'; token: number};
@@ -53,6 +54,7 @@ export class OutputRestoreBarrier {
   }
 
   acceptBarrier({token, target}: Pick<RestoreSnapshot, 'token' | 'target'>): boolean {
+    if (target !== undefined && !isOutputByteOffset(target)) return false;
     if (!this.canAcceptBarrier(token)) return false;
     this.generation = {...this.generation, target};
     return true;

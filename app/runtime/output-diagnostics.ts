@@ -12,8 +12,10 @@ export type BackpressureObservation = {
   pendingBytes: number;
 };
 
-export type BackpressureWarningCategory = 'invalid-payload' | 'out-of-range-ack';
-export type BackpressureWarning = {category: BackpressureWarningCategory; uid?: SessionId};
+export type BackpressureWarningCategory = 'invalid-payload' | 'out-of-range-ack' | 'output-offset-exhausted';
+export type BackpressureWarning =
+  | {category: 'invalid-payload' | 'out-of-range-ack'; uid?: SessionId}
+  | {category: 'output-offset-exhausted'; side: 'main' | 'renderer'};
 export type SessionOutputBarrierOutcome = 'barrier-emitted' | 'session-closed' | 'failed';
 export type SessionOutputBarrierTiming = {
   operation: 'session-output-barrier';
@@ -62,6 +64,8 @@ export class BackpressureMetrics {
   private reapplies = 0;
   private invalidPayloads = 0;
   private outOfRangeAcks = 0;
+  private mainOutputOffsetExhaustions = 0;
+  private rendererOutputOffsetExhaustions = 0;
   private pendingBytes = 0;
   private peakPendingBytes = 0;
 
@@ -80,8 +84,11 @@ export class BackpressureMetrics {
     };
   }
 
-  recordWarning(category: BackpressureWarningCategory): void {
-    if (category === 'invalid-payload') this.invalidPayloads = increment(this.invalidPayloads);
+  recordWarning(event: BackpressureWarning): void {
+    if (event.category === 'output-offset-exhausted') {
+      if (event.side === 'main') this.mainOutputOffsetExhaustions = increment(this.mainOutputOffsetExhaustions);
+      else this.rendererOutputOffsetExhaustions = increment(this.rendererOutputOffsetExhaustions);
+    } else if (event.category === 'invalid-payload') this.invalidPayloads = increment(this.invalidPayloads);
     else this.outOfRangeAcks = increment(this.outOfRangeAcks);
   }
 
@@ -93,6 +100,8 @@ export class BackpressureMetrics {
       reapplies: this.reapplies,
       invalidPayloads: this.invalidPayloads,
       outOfRangeAcks: this.outOfRangeAcks,
+      mainOutputOffsetExhaustions: this.mainOutputOffsetExhaustions,
+      rendererOutputOffsetExhaustions: this.rendererOutputOffsetExhaustions,
       lastPendingBytes: this.pendingBytes,
       peakPendingBytes: this.peakPendingBytes
     };
@@ -212,7 +221,7 @@ export class BackpressureDiagnostics {
    * Example: diagnostics.recordRejectedIpc({category: 'invalid-payload', uid}).
    */
   recordRejectedIpc(event: BackpressureWarning): void {
-    this.metrics.recordWarning(event.category);
+    this.metrics.recordWarning(event);
     this.logger.recordWarning(event, this.metrics.snapshot());
   }
 

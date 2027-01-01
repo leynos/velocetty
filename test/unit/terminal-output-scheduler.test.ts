@@ -1,6 +1,7 @@
 /** @file The TerminalOutput facade forwards its controlled acknowledgement scheduler. */
 import {expect, test} from 'bun:test';
 import {TerminalOutput} from '../../lib/utils/terminal-output';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 
 const noop = () => {};
 function fixture() {
@@ -26,7 +27,7 @@ function fixture() {
     output.write({
       data,
       acknowledge: (bytes) => acknowledgements.push(bytes),
-      source: {kind: 'offset', bytes: output.recordReceivedBytes(data)}
+      source: {kind: 'offset', bytes: acceptedOffsetTotal(output.recordReceivedBytes(data))}
     });
   return {output, tasks, acknowledgements, write};
 }

@@ -1,9 +1,15 @@
 /** @file Owns one session’s ordered output lifetime across terminal mounts. */
+import {acceptsCompletion} from '@shared/offset-admission';
+import type {OffsetDecision} from '@shared/offset-policy';
 import {utf8ByteLength} from '@shared/utf8-byte-length';
 import {isOutputByteOffset} from './output-byte-offset';
 import {OutputSourceQueue, type OutputSourceGroup} from './output-source-group';
 import {createOutputSurface} from './output-surface';
-import {OutputParserProgress, type OutputAcknowledgementScheduler} from './output-parser-progress';
+import {
+  OutputParserProgress,
+  type OutputAcknowledgementScheduler,
+  type OutputParserInitialOffsets
+} from './output-parser-progress';
 import {OutputPresentation, type OutputClock, type OutputReport, type RestoreScheduler} from './output-presentation';
 import {OutputRestoreBarrier, RESTORE_TIMEOUT_MS, type RestoreReportEvent} from './output-restore-barrier';
 import {PreAttachOutputQueue, type PendingTerminalWrite} from './preattach-output-queue';
@@ -34,6 +40,7 @@ export type TerminalOutputOptions = {
   report?: TerminalOutputReporter;
   now?: OutputClock;
   scheduleAcknowledgement?: OutputAcknowledgementScheduler;
+  initialOffsets?: OutputParserInitialOffsets;
 };
 
 /** Preserves parser order and hides a terminal until its restore barrier renders.
@@ -51,7 +58,7 @@ export class TerminalOutput {
   private closed = false;
 
   constructor(schedule: RestoreScheduler = defaultRestoreScheduler, options: TerminalOutputOptions = {}) {
-    this.progress = new OutputParserProgress(options.scheduleAcknowledgement);
+    this.progress = new OutputParserProgress(options.scheduleAcknowledgement, options.initialOffsets);
     this.sourceGroups = new OutputSourceQueue(
       ({bytes, acknowledge}) => this.completeSource(bytes, acknowledge),
       options.scheduleAcknowledgement
@@ -100,13 +107,13 @@ export class TerminalOutput {
   beginSourceOutput(bytes: number): OutputSourceGroup | undefined {
     if (this.closed) return;
     if (!isOutputByteOffset(bytes)) return;
-    if (bytes > this.progress.received) return;
+    if (!acceptsCompletion(this.progress.completed, this.progress.received, bytes)) return;
     if (bytes <= this.progress.completed) return;
     return this.sourceGroups.begin(bytes);
   }
 
-  /** Reserves UTF-8 bytes before plugin decoration. Example: recordReceivedBytes('é') returns 2. */
-  recordReceivedBytes(data: string): number {
+  /** Reserves UTF-8 bytes before plugin decoration. Example: 'é' accepts total 2. */
+  recordReceivedBytes(data: string): OffsetDecision {
     return this.progress.recordReceivedBytes(utf8ByteLength(data));
   }
 

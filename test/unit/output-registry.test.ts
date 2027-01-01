@@ -38,3 +38,17 @@ test('lookup never creates, closes or presents a terminal', () => {
   expect(element.style.opacity).toBe('');
   outputs.closeAll();
 });
+
+test('late byte reservations report closed without recreating retired output', () => {
+  let creations = 0;
+  const outputs = new OutputRegistry(() => {
+    creations += 1;
+    return new TerminalOutput();
+  });
+  outputs.ensureSession('retired');
+  outputs.close('retired');
+
+  expect(outputs.reserveSourceBytes('retired', 'late')).toEqual({kind: 'refused', reason: 'closed', total: 0});
+  expect(outputs.lookup('retired')).toBeUndefined();
+  expect(creations).toBe(1);
+});

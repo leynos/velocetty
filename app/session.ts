@@ -101,6 +101,8 @@ export default class Session extends EventEmitter {
   }
 
   init({uid, rows, cols, cwd, shell: _shell, shellArgs: _shellArgs, profile}: SessionOptions) {
+    // Flushing a failed shell can close the session before fallback starts.
+    if (this.ended) return;
     this.profile = profile;
     const shell = _shell || this.runtime.defaultShell;
     const shellArgs = _shellArgs || ['--login'];
@@ -116,12 +118,7 @@ export default class Session extends EventEmitter {
       options.useConpty = this.runtime.useConpty;
     }
 
-    try {
-      this.pty = this.runtime.spawn(shell, shellArgs, options);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-      throw /is not a function/.test(message) ? createNodePtyError() : error;
-    }
+    this.pty = this.spawnPty(shell, shellArgs, options);
 
     this.batcher = new DataBatcher(uid, (data) => this.emit('data', data));
     this.pty.onData((chunk) => {
@@ -135,6 +132,15 @@ export default class Session extends EventEmitter {
 
     this.shell = shell;
     this.emit('pty ready');
+  }
+
+  private spawnPty(shell: string, shellArgs: string[], options: IWindowsPtyForkOptions): IPty {
+    try {
+      return this.runtime.spawn(shell, shellArgs, options);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw /is not a function/.test(message) ? createNodePtyError() : error;
+    }
   }
 
   private handlePtyExit(event: {exitCode: number}, options: PtyExitOptions) {

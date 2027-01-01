@@ -4,6 +4,7 @@ import type {Middleware} from 'redux';
 import {readPluginOutputEnvelope} from '../../lib/store/plugin-output-envelope';
 import {TerminalOutput} from '../../lib/utils/terminal-output';
 import {fixture, isOutput, passthrough} from '../testUtils/plugin-output-fixture';
+import {acceptedOffsetTotal} from '../testUtils/accepted-offset-total';
 
 const noop = () => {};
 type DispatchSentinel = {readonly kind: 'dispatch-result'};
@@ -185,7 +186,7 @@ test('late forwarding after session closure cannot write to or acknowledge a reu
     {style: {opacity: ''}} as HTMLElement
   );
   f.replace(replacement);
-  replacement.recordReceivedBytes('new session has more reserved data');
+  acceptedOffsetTotal(replacement.recordReceivedBytes('new session has more reserved data'));
   delayed();
   f.flush();
   expect(writes).toEqual([]);
