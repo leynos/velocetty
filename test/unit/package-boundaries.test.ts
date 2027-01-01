@@ -1,10 +1,11 @@
-/** @file Verifies the package-boundary checker rejects runtime `@shared/*` in `app/`. */
+/** @file Check package rules, symbolic links, cycles and shared source identity. */
 import {spawnSync} from 'node:child_process';
-import {mkdtemp, mkdir, rm, writeFile} from 'node:fs/promises';
+import {link, mkdtemp, mkdir, rm, symlink, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
 import {expect, test} from 'bun:test';
+import {checkPackageBoundaries} from '../../scripts/check-package-boundaries.mjs';
 
 /** The checker under test; it reads `process.cwd()` as the repository root. */
 const CHECKER = path.join(import.meta.dir, '..', '..', 'scripts', 'check-package-boundaries.mjs');
@@ -35,10 +36,16 @@ const writeFixture = async (rootDir: string, relativePath: string, content: stri
   await writeFile(filePath, content, 'utf8');
 };
 
-/** Runs the checker against `rootDir` and captures its exit status and output. */
-const runChecker = (rootDir: string): CheckResult => {
-  const result = spawnSync(process.execPath, [CHECKER], {cwd: rootDir, encoding: 'utf8'});
-  return {status: result.status ?? 1, stderr: result.stderr, stdout: result.stdout};
+/** Capture checker outcomes and throw on timeouts, signals or launch errors. */
+const runChecker = (rootDir: string, ...args: string[]): CheckResult => {
+  const result = spawnSync(process.execPath, [CHECKER, ...args], {
+    cwd: rootDir,
+    encoding: 'utf8',
+    timeout: CHECKER_TIMEOUT_MS
+  });
+  if (result.error) throw result.error;
+  if (result.status === null) throw new Error(`Checker terminated by ${result.signal}`);
+  return {status: result.status, stderr: result.stderr, stdout: result.stdout};
 };
 
 /** Runs the checker over one `app/` fixture and returns its outcome. */
@@ -125,10 +132,130 @@ test(
           file,
           `import {OutputDiagnostics} from '${specifier}';\nconsole.log(OutputDiagnostics);\n`
         );
-        expect(runChecker(rootDir).status).toBe(status);
+        const result = runChecker(rootDir);
+        expect(result.status).toBe(status);
+        expect(result.stderr).toContain(`[frontend] ${path.normalize(file)}: ${specifier}`);
       } finally {
         await rm(rootDir, {recursive: true, force: true});
       }
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'directory aliases and cycles leave one diagnostic for the physical source',
+  async () => {
+    const root = await createFixtureRoot();
+    const source = path.join(root, 'app', 'source');
+    try {
+      await writeFixture(root, 'app/source/view.ts', "import '@frontend/view';\n");
+      await writeFixture(root, 'outside/src/view.ts', "import '@backend/view';\n");
+      await symlink(source, path.join(root, 'app', 'alias'), 'junction');
+      await symlink(source, path.join(source, 'cycle'), 'junction');
+      await symlink(path.join(root, 'outside'), path.join(root, 'frontend'), 'junction');
+
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim().split('\n')).toEqual([
+        'Package boundary violations found:',
+        `- [backend] ${path.join('app', 'source', 'view.ts')}: @frontend/view`
+      ]);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'hard links share one parse and apply each importing path’s layer rules',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      const frontend = path.join(root, 'lib', 'view.ts');
+      const backend = path.join(root, 'app', 'view.ts');
+      await writeFixture(root, 'lib/view.ts', "import '@frontend/view';\n");
+      await mkdir(path.dirname(backend), {recursive: true});
+      await link(frontend, backend);
+      const result = runChecker(root, '--trace-parses');
+      expect(result.stdout.trim()).toBe('Parsing boundary source');
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`[backend] ${path.join('app', 'view.ts')}: @frontend/view`);
+      expect(result.stderr).not.toContain('[frontend]');
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'a conflicting hard-link extension reports a clear checker diagnostic',
+  async () => {
+    const root = await createFixtureRoot();
+    const source = path.join(root, 'lib', 'view.ts');
+    const conflicting = path.join(root, 'app', 'view.tsx');
+    try {
+      await writeFixture(root, 'lib/view.ts', 'export {};\n');
+      await mkdir(path.dirname(conflicting), {recursive: true});
+      await link(source, conflicting);
+
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Conflicting hard-link source extensions');
+      expect(result.stderr).toContain(conflicting);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test(
+  'each checker run owns a new parse cache and receives an explicit observer',
+  async () => {
+    const root = await createFixtureRoot();
+    const parsed: string[] = [];
+    try {
+      await writeFixture(root, 'lib/view.ts', 'export {};\n');
+      await writeFixture(root, 'app/view.ts', "import '@frontend/view';\n");
+      const run = () =>
+        checkPackageBoundaries({
+          rootDir: root,
+          identityOf: () => 'one-source',
+          onParse: (filePath: string) => parsed.push(filePath)
+        });
+
+      expect(run()).toEqual([]);
+      await writeFixture(root, 'lib/view.ts', "import '@backend/view';\n");
+      const secondRun = run();
+
+      expect(secondRun).toHaveLength(1);
+      expect(secondRun[0]?.layer).toBe('frontend');
+      expect(parsed).toEqual([path.join(root, 'lib', 'view.ts'), path.join(root, 'lib', 'view.ts')]);
+    } finally {
+      await rm(root, {recursive: true, force: true});
+    }
+  },
+  CHECKER_TIMEOUT_MS
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a file symlink contributes no additional import path',
+  async () => {
+    const root = await createFixtureRoot();
+    try {
+      await writeFixture(root, 'app/view.ts', "import '@frontend/view';\n");
+      await symlink('view.ts', path.join(root, 'app', 'link.ts'));
+      const result = runChecker(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr.trim().split('\n')).toEqual([
+        'Package boundary violations found:',
+        '- [backend] app/view.ts: @frontend/view'
+      ]);
+    } finally {
+      await rm(root, {recursive: true, force: true});
     }
   },
   CHECKER_TIMEOUT_MS

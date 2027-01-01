@@ -96,6 +96,19 @@ Dependency direction must remain one-way:
 
 `frontend` must not import `backend`, and `backend` must not import `frontend`.
 
+The checker skips symbolic links, including links in configured roots. It
+parses each source once per device and inode, then checks imports relative to
+each path. Use the same source extension on every hard link. The checker
+rejects conflicting extensions because they can select different TypeScript
+grammars.
+
+`readBoundaryImports` in `scripts/boundary-import-parser.ts` extracts imports.
+The shared-parse cache lives in `scripts/boundary-source-cache.ts` as
+`cacheLinkedSources`; it keys sources by device and inode. Run
+`bun ./scripts/check-package-boundaries.mjs --trace-parses` to print one
+`Parsing boundary source` line per parsed source and confirm that shared
+sources parse once.
+
 The boundary checker accepts one specific import.
 
 - `lib/components/term.tsx` may import
