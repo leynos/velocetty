@@ -51,6 +51,7 @@ export const refusedOutcome = (reason: SettingsWriteFailure): SettingsWriteOutco
  */
 const SETTINGS_FAILURE_OF: Record<ConfigWriteFailureReason, SettingsWriteFailure> = {
   'config-file-missing': 'config-file-missing',
+  'source-too-large': 'source-too-large',
   'user-config-unparseable': 'user-config-unparseable',
   'config-not-object': 'config-not-object',
   'duplicate-key': 'duplicate-key',

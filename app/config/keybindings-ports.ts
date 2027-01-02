@@ -16,7 +16,7 @@ import type {UserKeymaps} from './keybindings-policy';
  * aggregated safely, and a caller that needs the raw error gets it from the
  * adapter's own log sink.
  */
-export type KeybindingsStorageFailure = 'permission' | 'missing' | 'other';
+export type KeybindingsStorageFailure = 'permission' | 'missing' | 'other' | 'too-large';
 
 /** Which keymaps are in effect after a rejected read. */
 export type KeybindingsBasis = 'last-known-good' | 'empty';
@@ -121,6 +121,8 @@ export type KeybindingsLoadOutcome =
       readonly keymaps: UserKeymaps;
       readonly basis: KeybindingsBasis;
       readonly cause: 'invalid' | 'unreadable' | 'deferred';
+      /** The storage reason when a read failed, for watcher reconciliation. */
+      readonly failure?: KeybindingsStorageFailure;
       readonly diagnostics: readonly configValidationDiagnostic[];
     };
 

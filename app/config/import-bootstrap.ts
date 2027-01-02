@@ -132,9 +132,13 @@ export const createImportBootstrap = (dependencies: ImportBootstrapDependencies)
 
     warnFn('[config-import] User config file missing. Bootstrapping from default config template.');
     try {
-      fileSystem.writeFileSync(pathDeps.cfgPath, stringifyConfig(defaultConfigTemplate), 'utf8');
+      fileSystem.writeFileSync(pathDeps.cfgPath, stringifyConfig(defaultConfigTemplate), {
+        encoding: 'utf8',
+        flag: 'wx'
+      });
       return true;
     } catch (error) {
+      if (boundedErrorCode(error) === 'EEXIST') return false;
       errorFn('[config-import] Failed to write bootstrapped user config.', {code: boundedErrorCode(error)});
       notifyFn("Couldn't create a user config file. Check permissions and available disk space.");
       return false;

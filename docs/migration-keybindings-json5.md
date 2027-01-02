@@ -17,6 +17,10 @@ naming the inherited Hyper version.
 
 ## What changes
 
+Keep `keybindings.json5` at or below 256 KiB. An oversized file remains in
+place and prevents first-run seeding. See the
+[file size limits](users-guide.md#file-size-limits) for recovery.
+
 - Keyboard shortcuts move from the active legacy configuration file's `keymaps`
   entry (`config.json5`, or the legacy `hyper.json`) to a separate
   `keybindings.json5` file. The legacy key is not deleted from that file;

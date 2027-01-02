@@ -155,7 +155,11 @@ test('start-up after a repaired default-config fault applies the repaired file',
       // The baseline may settle the file start-up created, but only against
       // the text this import read back and applied. A fresh bootstrap also
       // seeds `keybindings.json5`, so the list is not only this entry.
-      expect(writtenFiles, description).toContainEqual({path: harness.mockPaths.cfgPath, text: bootstrappedText});
+      expect(writtenFiles, description).toContainEqual({
+        path: harness.mockPaths.cfgPath,
+        text: bootstrappedText,
+        kind: 'config'
+      });
       // The fault is gone, so start-up neither announced nor logged one.
       expect(bundledDefaultNotices(harness.notifyMock), description).toEqual([]);
       expect(harness.getDefaultConfig().failure, description).toBeUndefined();

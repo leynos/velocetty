@@ -12,6 +12,11 @@ import type {JsonObject} from '@shared/types/json';
 /** What one read of the user's config file produced. */
 export type FileRead =
   | {readonly kind: 'missing'}
+  | {
+      readonly kind: 'too-large';
+      readonly diagnostics: readonly configValidationDiagnostic[];
+      readonly userValues: JsonObject;
+    }
   | {readonly kind: 'unreadable'; readonly diagnostics: readonly configValidationDiagnostic[]}
   | {readonly kind: 'legacy'; readonly userValues: JsonObject}
   | {readonly kind: 'unparseable'; readonly diagnostics: readonly configValidationDiagnostic[]}
@@ -44,6 +49,7 @@ export const fileStatusOf = (read: FileRead): SettingsFileStatus => {
     case 'unparseable': {
       return {kind: 'unparseable', diagnostics: read.diagnostics};
     }
+    case 'too-large':
     case 'unreadable': {
       return {kind: 'unreadable', diagnostics: read.diagnostics};
     }

@@ -26,6 +26,7 @@ import type {RawRead} from './keybindings-store-contract';
 export type KeybindingsWriteWarning =
   | {readonly failure: KeybindingsStorageFailure; readonly kind: 'unresolved-target'}
   | {readonly kind: 'read-only-target'}
+  | {readonly kind: 'source-too-large'}
   | {readonly failure: KeybindingsStorageFailure; readonly kind: 'commit-failed'};
 
 /** What the adapter returns after a write: the port outcome and any warning. */
@@ -95,6 +96,10 @@ export const withReporting = (
     if (warning.kind === 'read-only-target') {
       // The synthetic refusal is logged for diagnosis; the port sees the category.
       warnFn(`[config-keybindings] Refused to replace read-only file ${label}.`);
+      return;
+    }
+    if (warning.kind === 'source-too-large') {
+      warnFn(`[config-keybindings] Refused oversized source for ${label}.`);
       return;
     }
     warnFn(`[config-keybindings] Couldn't write ${label}.`, {failure: warning.failure});

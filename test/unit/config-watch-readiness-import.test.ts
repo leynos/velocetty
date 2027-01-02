@@ -14,8 +14,9 @@
  * - Importer: `app/config/import.ts`
  */
 import {expect, test} from 'bun:test';
-import {existsSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, rmSync, statSync, utimesSync, writeFileSync} from 'node:fs';
 
+import {USER_FILE_MAX_BYTES} from '@shared/config/bounded-file-policy';
 import type {ConfigImportResult} from '../../app/config/import';
 import {runStartupImport} from '../../app/config/startup-import';
 import {
@@ -181,6 +182,71 @@ test('leaves an untouched start-up quiet', async () => {
     // still holds the text the importer applied, so readiness has nothing to do.
     expect(outcome.imported.writtenFiles.map((file) => file.path).toSorted()).toEqual(watchedFiles.toSorted());
     expect(createWatchedFileReconciler(outcome.startupStamps)()).toBe(false);
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('reconciles a rejected oversized startup file after the old stamp returns', async () => {
+  const harness = await createConfigImportHarness();
+  try {
+    seedShippedFiles(harness);
+    const cfgPath = harness.mockPaths.cfgPath;
+    const originalConfig = `{
+  config: {defaultProfile: 'before', profiles: [{name: 'before', config: {fontSize: 17}}]},
+  plugins: [],
+  localPlugins: []
+}`;
+    writeFileSync(cfgPath, originalConfig, 'utf8');
+    const originalStampTime = new Date('2026-12-28T12:00:00.000Z');
+    utimesSync(cfgPath, originalStampTime, originalStampTime);
+    const watchedFiles = [cfgPath, harness.mockPaths.keybindingsPath];
+
+    const outcome = runStartupImport({
+      captureStamps: () => captureWatchedFileStamps(watchedFiles),
+      prepare: () => {
+        writeFileSync(cfgPath, ' '.repeat(USER_FILE_MAX_BYTES.config + 1), 'utf8');
+      },
+      importConfiguration: () => harness._import('startup'),
+      settleStamps: settleWatchedFileStamps
+    });
+
+    // Restoring the original bytes and timestamp recreates the captured
+    // identity, which must not be confused with the defaults actually applied.
+    writeFileSync(cfgPath, originalConfig, 'utf8');
+    utimesSync(cfgPath, originalStampTime, originalStampTime);
+    expect(statSync(cfgPath).size).toBe(Buffer.byteLength(originalConfig));
+    expect(outcome.imported.report).toMatchObject({configCause: 'too-large', fallbackBasis: 'defaults'});
+    expect(createWatchedFileReconciler(outcome.startupStamps)()).toBe(true);
+    expect(harness._import('reload').config.config.defaultProfile).toBe('before');
+  } finally {
+    harness.cleanup();
+  }
+});
+
+test('reconciles rejected keybindings when the original stamp returns before readiness', async () => {
+  const harness = await createConfigImportHarness();
+  try {
+    seedShippedFiles(harness);
+    const {cfgPath, keybindingsPath} = harness.mockPaths;
+    writeFileSync(cfgPath, sharedDefaultConfigFixture);
+    const restore = () => {
+      const timestamp = new Date('2026-12-28T12:00:00.000Z');
+      writeFileSync(keybindingsPath, "{'window:new':'alt+n'}");
+      utimesSync(keybindingsPath, timestamp, timestamp);
+    };
+    restore();
+    const outcome = runStartupImport({
+      captureStamps: () => captureWatchedFileStamps([cfgPath, keybindingsPath]),
+      prepare: () => writeFileSync(keybindingsPath, ' '.repeat(USER_FILE_MAX_BYTES.keybindings + 1)),
+      importConfiguration: () => harness._import('startup'),
+      settleStamps: settleWatchedFileStamps
+    });
+
+    expect(outcome.imported.keybindings).toMatchObject({kind: 'kept', keymaps: {}});
+    restore();
+    expect(createWatchedFileReconciler(outcome.startupStamps)()).toBe(true);
+    expect(harness._import('reload').keybindings.keymaps).toEqual({'window:new': 'alt+n'});
   } finally {
     harness.cleanup();
   }

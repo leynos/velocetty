@@ -22,6 +22,7 @@ type ConfigNotify = Parameters<typeof createConfigImportModule>[0]['notify'];
 
 export type ConfigImportHarness = {
   _import: ReturnType<typeof createConfigImportModule>['_import'];
+  getRetainedUserConfig: ReturnType<typeof createConfigImportModule>['getRetainedUserConfig'];
   getDefaultConfig: ReturnType<typeof createConfigImportModule>['getDefaultConfig'];
   cleanup: () => void;
   initMock: ReturnType<typeof mock<ConfigInit>>;
@@ -173,6 +174,7 @@ export const createConfigImportHarness = async (
     return {
       _import: configModule._import,
       getDefaultConfig: configModule.getDefaultConfig,
+      getRetainedUserConfig: configModule.getRetainedUserConfig,
       cleanup,
       initMock,
       keybindings,

@@ -147,3 +147,12 @@ describe('exportKeybindings', () => {
     expect(ports.report).not.toHaveBeenCalled();
   });
 });
+
+test('oversized import bypasses the keybinding codec and store', () => {
+  const ports = createRecordingPorts({read: {kind: 'missing'}});
+  const request = {sourceLabel: 'import.json5', text: 'é'.repeat(131_073)};
+  expect(serviceOver(ports).importKeybindings(request)).toEqual({failure: 'too-large', kind: 'failed'});
+  expect(ports.report.mock.calls).toEqual([[{failure: 'too-large', kind: 'import-failed'}]]);
+  expect(ports.codec.parse).not.toHaveBeenCalled();
+  expect(ports.store.write).not.toHaveBeenCalled();
+});

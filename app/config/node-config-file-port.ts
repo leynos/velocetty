@@ -6,6 +6,7 @@ import fs from 'node:fs';
 
 import {isString} from '../utils/runtime-guards';
 import {asConfigFilePath} from './config-file-write-io';
+import {readBoundedUtf8} from './bounded-utf8-reader';
 import type {ConfigFileStat, ConfigFileSystemPort} from './config-file-writer';
 
 const isMissing = (error: unknown): boolean =>
@@ -21,7 +22,7 @@ const isMissing = (error: unknown): boolean =>
  */
 export const createNodeConfigFileSystem = (): ConfigFileSystemPort => ({
   realpath: (filePath) => asConfigFilePath(fs.realpathSync(filePath)),
-  readText: (filePath) => fs.readFileSync(filePath, 'utf8'),
+  readText: (filePath) => readBoundedUtf8(filePath, 'config'),
   stat: (filePath): ConfigFileStat | null => {
     try {
       const stats = fs.statSync(filePath);

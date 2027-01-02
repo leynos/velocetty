@@ -87,7 +87,7 @@ test('seeds keybindings.json5 from legacy keymaps when the new file is missing',
     expect(harness.notifyMock.mock.calls[0]?.[0]).toBe('Shortcuts moved to keybindings.json5');
     // The seeded file is the one start-up wrote, so the watcher baseline may
     // settle it, but only against the text this import actually applied.
-    expect(writtenFiles).toEqual([{path: harness.mockPaths.keybindingsPath, text: seededText}]);
+    expect(writtenFiles).toEqual([{path: harness.mockPaths.keybindingsPath, text: seededText, kind: 'keybindings'}]);
   } finally {
     harness.cleanup();
   }
@@ -473,7 +473,12 @@ test('a Hyper tree seeds keybindings in the Velocetty tree and keeps them on rel
 
     expect(existsSync(keybindingsInVelocettyTree)).toBe(true);
     // The Hyper tree is gone, so the reload reports a read fallback and says so.
-    expect(report).toEqual({config: 'fallback', configCause: 'read', keybindings: 'applied'});
+    expect(report).toEqual({
+      config: 'fallback',
+      configCause: 'read',
+      fallbackBasis: 'defaults',
+      keybindings: 'applied'
+    });
     expect(shouldAnnounceReload(report)).toBe(false);
   } finally {
     harness.cleanup();

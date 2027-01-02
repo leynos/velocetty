@@ -13,6 +13,11 @@
 
 ## What changed
 
+Keep `config.json5` at or below 1 MiB. If it exceeds the limit, Velocetty
+starts with safe defaults or retains the last accepted configuration on reload.
+Settings and the CLI refuse to edit an oversized file. See the
+[file size limits](users-guide.md#file-size-limits) for recovery.
+
 **Preferences…**, `Ctrl+,`, and `Cmd+,` now open a **Settings** tab in the
 window. They no longer open `config.json5` in your external editor. The
 terminal keeps running, and opening the tab does not resize or restart it.

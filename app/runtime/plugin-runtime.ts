@@ -249,8 +249,12 @@ export const detectKeybindingConflicts = (keymaps: Record<string, string[]>): re
 export const ensureRuntimePluginSettingsPersisted = (options: PersistenceOptions): RuntimePluginSettingsNamespace => {
   const {configFilePath, fileSystem, writerRuntime, log} = resolvePersistenceOptions(options);
   try {
-    const rawConfigText = fileSystem.readText(asConfigFilePath(configFilePath));
-    const rawConfig = parseConfigJson5Strict(json5Document(rawConfigText));
+    const read = fileSystem.readText(asConfigFilePath(configFilePath));
+    if (read.kind === 'too-large') {
+      log('[runtime-plugins] Configuration source exceeds the byte limit. Returning empty namespace.');
+      return {};
+    }
+    const rawConfig = parseConfigJson5Strict(json5Document(read.text));
     if (!rawConfig) {
       log('[runtime-plugins] Failed to parse the configuration. Returning empty namespace.');
       return {};
@@ -295,8 +299,12 @@ export const setRuntimePluginEnabledPersisted = (
   const fallbackSettings = merge({}, manifestDefaults, {enabled}) satisfies JsonObject;
 
   try {
-    const rawConfigText = fileSystem.readText(asConfigFilePath(configFilePath));
-    const rawConfig = parseConfigJson5Strict(json5Document(rawConfigText));
+    const read = fileSystem.readText(asConfigFilePath(configFilePath));
+    if (read.kind === 'too-large') {
+      log('[runtime-plugins] Configuration source exceeds the byte limit. Returning fallback settings.');
+      return fallbackSettings;
+    }
+    const rawConfig = parseConfigJson5Strict(json5Document(read.text));
     if (!rawConfig) {
       log('[runtime-plugins] Failed to parse the configuration. Returning fallback settings.');
       return fallbackSettings;

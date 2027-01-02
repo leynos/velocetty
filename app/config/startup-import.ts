@@ -62,6 +62,15 @@ export const runStartupImport = (dependencies: StartupImportDependencies): Start
   const capturedStamps = dependencies.captureStamps();
   dependencies.prepare();
   const imported = dependencies.importConfiguration();
-  const startupStamps = dependencies.settleStamps(capturedStamps, imported.writtenFiles);
+  const settledStamps = dependencies.settleStamps(capturedStamps, imported.writtenFiles);
+  const unknownStampPaths = imported.unknownStampPaths ?? [];
+  if (unknownStampPaths.length === 0) {
+    return {imported, startupStamps: settledStamps};
+  }
+
+  const startupStamps = new Map(settledStamps);
+  for (const filePath of unknownStampPaths) {
+    startupStamps.set(filePath, {kind: 'unreadable'});
+  }
   return {imported, startupStamps};
 };

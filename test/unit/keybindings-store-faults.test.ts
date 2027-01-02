@@ -91,14 +91,14 @@ describe('bounded logging', () => {
     const workspace = createWorkspace();
     const filePath = targetPathIn(workspace);
     const warn = mock<typeof console.warn>(() => {});
-    const fileSystem = {
-      ...realFileSystem(),
+    const store = createFileKeybindingsStore({
+      filePath,
       /** Fails the read with a message that repeats the path, as Node does. */
-      readFileSync: () => {
+      readUserFile: () => {
         throw Object.assign(new Error(`EACCES: permission denied, open '${filePath}'`), {code: 'EACCES'});
-      }
-    };
-    const store = createFileKeybindingsStore({filePath, fs: fileSystem, warn});
+      },
+      warn
+    });
 
     expect(store.read()).toEqual({failure: 'permission', kind: 'unreadable'});
 

@@ -464,14 +464,16 @@ wires them together.
   the bundled file, so a read fault after start-up cannot change the colours of
   an open window.
 - **Import and export APIs** (`app/config/keybindings.ts`):
-  `importKeybindings` validates the text and writes it through the store. It
-  never changes the in-memory shortcuts; the next reload applies the file. A
-  successful write clears the unsaved-seed flag. A failed write reports
-  `failed` and keeps the flag, so a seed that never persisted is retried at the
-  next start. Valid text is stored verbatim: import does not re-serialize it,
-  and the active keymaps change on the next reload rather than at the moment of
-  import. `exportKeybindings` is a query: it reads through `peek()`, adding no
-  read span and no warning, and returns the stored text unchanged rather than
+  `importKeybindings` validates the text and inspects the target with `peek()`.
+  If the target is unreadable, including when it exceeds the byte limit, the
+  import returns `failed` without attempting a write. A missing target can be
+  created. The next reload applies the stored shortcuts. A successful write
+  clears the unsaved-seed flag. A failed write reports `failed` and keeps the
+  flag, so a seed that never persisted is retried at the next start. Valid text
+  is stored verbatim: import does not re-serialize it, and the active keymaps
+  change on the next reload rather than at the moment of import.
+  `exportKeybindings` is a query: it reads through `peek()`, adding no read
+  span and no warning, and returns the stored text unchanged rather than
   re-serializing it.
 - **`resolveConfigLocations`** (`app/config/config-tree.ts`): the pure selector
   behind `paths.ts`. It takes the platform, the environment paths, the
@@ -489,6 +491,15 @@ in `bun test` without Electron, a real clock, or a real filesystem. See
 [Configuration architecture](configuration-architecture.md) for the data flow.
 
 ### Configuration health signals
+
+The config importer, writer, watcher, CLI and keybindings store use the
+`ReadUserFile` port in `app/config/bounded-utf8-reader.ts`. Its Node adapter
+reads chunks of at most 64 KiB and probes one byte beyond the limit.
+`shared/src/config/bounded-file-policy.ts` sets the limits at 1 MiB for
+configuration and 256 KiB for keybindings. A `too-large` result carries no
+text. Count original bytes before decoding and check proposed edits separately
+before writing. Run `bun test --isolate test/unit/*bounded*.test.ts` for
+reader, reload and refusal examples.
 
 Each import attempt emits one attempt line and exactly one bounded record on
 `console.info`. An attempt that throws instead emits its bounded

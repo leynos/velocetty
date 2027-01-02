@@ -354,7 +354,13 @@ for (const testCase of writtenFileCases) {
         }
       });
       try {
-        harness.setWrittenFiles([{path: writtenPath, text: testCase.writtenText}]);
+        harness.setWrittenFiles([
+          {
+            path: writtenPath,
+            text: testCase.writtenText,
+            kind: testCase.fileName === 'keybindings.json5' ? 'keybindings' : 'config'
+          }
+        ]);
 
         // Each phase answers with the config an import of the file's current
         // content would produce: start-up read the original text, and a reload

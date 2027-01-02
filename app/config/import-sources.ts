@@ -10,6 +10,7 @@
 import type {rawConfig} from '@shared/types/config';
 import {boundedErrorCode} from '../utils/error-code';
 import {createImportBootstrap, type ConfigImportPhase} from './import-bootstrap';
+import {readBoundedUtf8} from './bounded-utf8-reader';
 import {createImportFaultNotices} from './import-faults';
 import {createImportFaultLogging} from './import-fault-logging';
 import {
@@ -20,7 +21,7 @@ import {
   type ConfigImportPaths,
   type LoadedConfig
 } from './import-defaults';
-import type {ConfigFallbackCause, ConfigImportNotify} from './import-report';
+import type {ConfigFallbackBasis, ConfigFallbackCause, ConfigImportNotify} from './import-report';
 import {parseRawConfig, reportDiagnostics} from './import-sources-parse';
 import {notifyWithPrimaryDiagnostic} from './keybindings-notifier';
 
@@ -42,8 +43,13 @@ export type LoadedSources = {
   readonly appliedConfigText?: string;
   /** Why the user config fell back; absent when it applied. */
   readonly fallbackCause?: ConfigFallbackCause;
+  /** Which payload remains active after a fallback. */
+  readonly fallbackBasis?: ConfigFallbackBasis;
   readonly usedFallback: boolean;
 };
+
+/** The active config payload an oversized read must leave in place. */
+type ActiveUserConfig = Readonly<{config: rawConfig; fallbackBasis: ConfigFallbackBasis}>;
 
 export type ConfigSourceLoaderDependencies = {
   /**
@@ -72,6 +78,13 @@ const recordFallbackCause = (sources: LoadedSources, result: LoadedConfig): void
   // Added only when the fallback has a known cause, never as `undefined`.
   if (result.failure !== undefined) {
     Object.assign(sources, {fallbackCause: result.failure});
+  }
+};
+
+/** Records which payload remains active after a refused or invalid user file. */
+const recordFallbackBasis = (sources: LoadedSources, result: LoadedConfig): void => {
+  if (result.fallbackBasis !== undefined) {
+    Object.assign(sources, {fallbackBasis: result.fallbackBasis});
   }
 };
 
@@ -104,6 +117,7 @@ export const createConfigSourceLoader = (dependencies: ConfigSourceLoaderDepende
   const warnFn = dependencies.warn ?? console.warn;
   const errorFn = dependencies.error ?? console.error;
   const pathDeps = dependencies.paths;
+  let activeUserConfig: ActiveUserConfig | undefined;
 
   const defaultsQuery = createDefaultConfigQuery({fs: fileSystem, paths: pathDeps});
   const faultLogging = createImportFaultLogging({error: errorFn, warn: warnFn});
@@ -130,12 +144,26 @@ export const createConfigSourceLoader = (dependencies: ConfigSourceLoaderDepende
       // Retained beyond the parse: a bootstrapped file's content is what the
       // watcher baseline may adopt, so it must be the text actually applied
       // rather than a later read of whatever the file holds by then.
-      const rawContent = fileSystem.readFileSync(pathDeps.cfgPath, 'utf8');
+      const read = readBoundedUtf8(filePath, 'config', fileSystem);
+      if (read.kind === 'too-large') {
+        const retained = activeUserConfig ?? {config: defaultConfigFallback, fallbackBasis: 'defaults' as const};
+        warnFn('[config-import] User config exceeds the source byte limit. Using retained or default configuration.');
+        notifyFn('Config file is too large. Using safe settings.', 'Reduce its size before reloading.');
+        return {
+          config: cloneRawConfig(retained.config),
+          diagnostics: [],
+          failure: 'too-large',
+          fallbackBasis: retained.fallbackBasis,
+          usedFallback: true
+        };
+      }
+      const rawContent = read.text;
       const userCfgResult = parseRawConfig({filePath, rawContent});
       if (userCfgResult.usedFallback) {
         reportDiagnostics(warnFn, 'User config diagnostics.', userCfgResult.diagnostics);
       }
       if (!userCfgResult.usedFallback && userCfgResult.value !== null) {
+        activeUserConfig = {config: cloneRawConfig(userCfgResult.value), fallbackBasis: 'last-known-good'};
         return {
           appliedText: rawContent,
           config: userCfgResult.value,
@@ -150,10 +178,12 @@ export const createConfigSourceLoader = (dependencies: ConfigSourceLoaderDepende
         diagnostics: userCfgResult.diagnostics,
         notify: notifyFn
       });
+      activeUserConfig = {config: cloneRawConfig(defaultConfigFallback), fallbackBasis: 'defaults'};
       return {
         config: cloneRawConfig(defaultConfigFallback),
         diagnostics: userCfgResult.diagnostics,
         failure: 'parse',
+        fallbackBasis: 'defaults',
         usedFallback: true
       };
     } catch (error) {
@@ -166,10 +196,12 @@ export const createConfigSourceLoader = (dependencies: ConfigSourceLoaderDepende
         diagnostics: [],
         notify: notifyFn
       });
+      activeUserConfig = {config: cloneRawConfig(defaultConfigFallback), fallbackBasis: 'defaults'};
       return {
         config: cloneRawConfig(defaultConfigFallback),
         diagnostics: [],
         failure: 'read',
+        fallbackBasis: 'defaults',
         usedFallback: true
       };
     }
@@ -196,11 +228,17 @@ export const createConfigSourceLoader = (dependencies: ConfigSourceLoaderDepende
       userCfg: cloneRawConfig(userConfigResult.config)
     };
     recordFallbackCause(sources, userConfigResult);
+    recordFallbackBasis(sources, userConfigResult);
     recordAppliedConfigText(sources, bootstrapped, userConfigResult);
     return sources;
   };
 
   const getDefaultConfig = defaultsQuery.getDefaultConfig;
 
-  return {getDefaultConfig, load, loadDefaultsOnly: getDefaultConfig};
+  // Settings can open after a refusal, without having seen the accepted file.
+  // Return a copy so a reader cannot change a later reload's fallback.
+  const getRetainedUserConfig = () =>
+    activeUserConfig?.fallbackBasis === 'last-known-good' ? cloneRawConfig(activeUserConfig.config) : undefined;
+
+  return {getDefaultConfig, getRetainedUserConfig, load, loadDefaultsOnly: getDefaultConfig};
 };

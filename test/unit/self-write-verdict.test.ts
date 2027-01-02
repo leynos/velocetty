@@ -20,7 +20,7 @@ const readerFor = (answer: {readonly text: string} | {readonly code: string}): C
       Object.assign(error, {code: answer.code});
       throw error;
     }
-    return answer.text;
+    return {kind: 'text', text: answer.text, bytes: Buffer.byteLength(answer.text, 'utf8')};
   }
 });
 
@@ -47,4 +47,15 @@ test('an absent file is external without a failure', () => {
 
 test('a file that cannot be read reports the unreadable verdict', () => {
   expect(verdictWith({code: 'EACCES'}, hashText('anything'))).toBe('unreadable');
+});
+
+test('an oversized file cannot be acknowledged as a self-write', () => {
+  expect(
+    selfWriteVerdict({
+      filePath: asConfigFilePath('/home/me/config.json5'),
+      reader: {readText: () => ({kind: 'too-large', observedBytes: 1_048_577})},
+      recordedHash: hashText('anything'),
+      hashText
+    })
+  ).toBe('unreadable');
 });
