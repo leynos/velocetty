@@ -60,6 +60,30 @@ contracts are `observeKeybindings`, `activeKeymaps`, `decideBootstrap`, and
 `bootstrapObservation`, each stated as a `*_ensures` lemma over the shipped
 function.
 
+### Executable correspondence check
+
+After proof verification, `make prove` runs `bun bin/check-keymap-model.ts`.
+The script instantiates the generated Dafny keymap type with a map from command
+identifiers to either a scalar or a sequence. It supplies an empty map for the
+external constructor and leaves the decision functions unchanged. Dafny
+compiles this instance to Python under `dist/keymap-model`. Executable
+expectations compare the model with TypeScript replay and seed outcomes.
+
+The fixed examples are smoke cases. Both those cases and one seeded fast-check
+batch of 24 generated keymaps and replay histories pass through the production
+text parser, including an own `__proto__` command id. The batch compares every
+replay step and generated seed decision. It snapshots state and observation
+inputs before policy calls and checks that the policy leaves them unchanged.
+UTF-16 code units are encoded as ASCII hex for Dafny, preserving string values
+in the finite inputs. Fresh empty objects and structural map equality are also
+checked against the generated model.
+
+The `emptyUserKeymaps` axiom and opaque `UserKeymaps(==)` assumption are tested
+only by this finite property batch; Dafny does not discharge either assumption.
+The encoding and representation mapping remain trusted beyond the inputs that
+run. The abstract proof covers arbitrary histories within its model, while the
+executable check covers only its finite generated examples.
+
 ### Codec
 
 `keybindings-codec.ts` is the trust boundary. Text comes from a file the user

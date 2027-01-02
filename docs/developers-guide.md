@@ -362,6 +362,13 @@ When touching keybinding storage:
   inspect TypeScript function bodies, so a green proof does not establish that
   an `extern` body such as `emptyUserKeymaps` is pure. Keeping Electron,
   filesystem, and clock access out of the policy is still a review duty.
+- After `bin/prove.sh`, `make prove` runs
+  `bun bin/check-keymap-model.ts` to compare generated Dafny decisions with
+  TypeScript results. This finite differential check includes production text
+  parsing, a seeded batch of 24 generated keymaps and replay histories, and
+  input-mutation checks; it does not prove the representation mapping. See
+  [the configuration architecture](configuration-architecture.md) for its trust
+  boundary.
 
 Use `resolveConfigLayers()` from `app/config/layering.ts` to resolve the
 effective configuration:
@@ -2182,8 +2189,15 @@ The dispatcher's contractual logic is one pure state machine,
 verifies it with the rest.
 
 The gate requires `bun install` for the pinned `node_modules/.bin/lsc`, Dafny
-4.11.x, and Z3 4.12.1 where Dafny looks for its solver. `bin/prove.sh` checks
-all three before it starts, and `prove` is part of `make all`.
+4.11.x, Z3 4.12.1 where Dafny looks for its solver, and a Python runtime on
+`PATH`. `bin/prove.sh` checks its three proof tools before it starts. After
+that script, `make prove` runs `bun bin/check-keymap-model.ts`; Dafny runs the
+generated keymap model with its Python target and writes to
+`dist/keymap-model/`. The check uses a finite corpus of production-parser
+examples and one seeded fast-check batch of 24 generated keymaps and replay
+histories. It does not prove the encoding or representation mapping for every
+keymap; see [the configuration architecture](configuration-architecture.md).
+`prove` is part of `make all`.
 
 The machine imports nothing, starts no timers, and reads no clock, which is
 what keeps it a total function LemmaScript can translate. Its obligations are
@@ -2382,7 +2396,12 @@ file has two artefacts:
   batch reader does not accept comments).
 - `make proofs` is an alias for `make prove`, which runs `bin/prove.sh`:
   it regenerates through `bin/generate-dafny.mjs`, refuses a vacuous run, and
-  verifies the list with `lsc check --backend=dafny`.
+  verifies the list with `lsc check --backend=dafny`. Then `make prove` runs
+  `bun bin/check-keymap-model.ts`, which compares the generated keymap model
+  under Dafny's Python target. Python must be on `PATH`; generated files go to
+  `dist/keymap-model/`. This is a finite differential check, not a proof of the
+  TypeScript representation relation. See
+  [the configuration architecture](configuration-architecture.md).
 - `make proofs-fresh` regenerates each artefact through
   `bin/generate-dafny.mjs`, compares it with the committed copy, and restores
   the committed copy. It runs as part of `make lint`.

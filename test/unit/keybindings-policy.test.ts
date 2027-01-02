@@ -18,7 +18,7 @@ import {
   specLatestAccepted,
   type UserKeymaps
 } from '../../app/config/keybindings-policy';
-import {KEYBINDINGS_PROPERTY_SEED, keymapsArb} from '../testUtils/keybindings-arbitraries';
+import {KEYBINDINGS_PROPERTY_SEED, keymapsArb, replayHistoryArb} from '../testUtils/keybindings-arbitraries';
 
 /** A canonical rendering of a keymap under the model's value relation. */
 const canonicalKeymaps = (keymaps: UserKeymaps): string =>
@@ -61,17 +61,6 @@ const observations: readonly {readonly label: string; readonly observation: Keyb
   {label: 'invalid', observation: {kind: 'invalid'}},
   {label: 'unreadable', observation: {kind: 'unreadable'}}
 ];
-
-/** Any observation, including a `valid` one whose keymap is generated afresh. */
-const observationArb: fc.Arbitrary<KeybindingsObservation> = fc.oneof(
-  keymapsArb.map((keymaps): KeybindingsObservation => ({keymaps, kind: 'valid'})),
-  fc.constant<KeybindingsObservation>({kind: 'missing'}),
-  fc.constant<KeybindingsObservation>({kind: 'invalid'}),
-  fc.constant<KeybindingsObservation>({kind: 'unreadable'})
-);
-
-/** A replay history long enough to outrun the exhaustive table. */
-const replayHistoryArb = fc.array(observationArb, {maxLength: 12});
 
 /**
  * Every history of at most `maxLength` observations, shortest first.
