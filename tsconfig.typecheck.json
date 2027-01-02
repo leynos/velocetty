@@ -12,8 +12,7 @@
       "@shared/*": ["./shared/src/*"],
       "@app/*": ["./app/*"],
       "@lib/*": ["./lib/*"]
-    },
-    "verbatimModuleSyntax": false
+    }
   },
   "include": ["./app/", "./lib/", "./cli/", "./typings/", "./shared/src/", "./test/"],
   "exclude": ["./dist/", "./node_modules/", "./target/"]
