@@ -312,25 +312,22 @@ counterpart:
 
 ## KEYMAP-004 Make the start-up bootstrap create atomic
 
-Status: Open  
-Owner: @leynos  
-Last updated: 2026-11-12  
-Issue: [#270](https://github.com/leynos/velocetty/issues/270)
+- Status: In progress
+- Owner: @leynos
+- Last updated: 2026-12-26
+- Issue: [#270](https://github.com/leynos/velocetty/issues/270)
 
 ### KEYMAP-004 summary
 
-- Start-up decides whether it may create `keybindings.json5` from an
-  observation taken earlier, then writes the content through a temporary
-  sibling and a rename. The rename replaces any file that appeared in between
-  rather than keeping it.
-- The policy model proves the decision, not the write: KB-POL-2 in
-  `app/config/keybindings-policy.dfy` states that a seed follows an observation
-  of a missing file, and says nothing about the state of the directory when the
-  rename runs.
-- Single-process behaviour is covered by the bootstrap tests. The
-  cross-process race is deferred, and the ADR, the configuration architecture
-  note, the developer guide, and the pull request describe the decision rather
-  than claiming the write itself is create-if-absent.
+- The first read still decides whether start-up may seed. The store publishes
+  complete temporary-file bytes with an atomic hard-link create. A raced file
+  returns `existing`, so the service reads and applies that file rather than
+  replacing it.
+- KB-POL-2 in `app/config/keybindings-policy.dfy` now models the `existing`
+  outcome as a deferred seed observation. The filesystem adapter supplies the
+  atomic create guarantee and bounds failures at the port.
+- Regression tests inject a file at the publication boundary and verify that
+  both valid and invalid raced content survives without a seed write.
 
 ### KEYMAP-004 exit criteria
 

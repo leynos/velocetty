@@ -369,10 +369,11 @@ export function specObservationKeymaps(observation: KeybindingsObservation | nul
 //@ ensures decision.kind === 'seed' && write === 'failed' ==> !isDeferredObservation(\result)
 //@ ensures decision.kind === 'seed' && write === 'failed' ==> isAcceptedObservation(\result)
 //@ ensures decision.kind === 'seed' && write === 'failed' ==> specObservationKeymaps(\result) === specSeedKeymaps(decision)
+//@ ensures decision.kind === 'seed' && write === 'existing' ==> isDeferredObservation(\result)
 //@ ensures decision.kind === 'seed' && write === 'not-attempted' ==> isDeferredObservation(\result)
 export function bootstrapObservation(
   decision: BootstrapDecision,
-  write: 'written' | 'failed' | 'not-attempted'
+  write: 'written' | 'failed' | 'existing' | 'not-attempted'
 ): KeybindingsObservation | null {
   if (decision.kind === 'defer') {
     return null;
@@ -380,7 +381,7 @@ export function bootstrapObservation(
   if (decision.kind === 'write-nothing') {
     return null;
   }
-  if (write === 'not-attempted') {
+  if (write === 'not-attempted' || write === 'existing') {
     return null;
   }
   // A failed write still applies the seed in memory; the user is notified

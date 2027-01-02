@@ -208,7 +208,7 @@ function bootstrapObservation(decision: BootstrapDecision, write: string): Optio
     case write_nothing =>
       None
     case seed(i_decision_keymaps) =>
-      if (write == "not-attempted") then
+      if ((write == "not-attempted") || (write == "existing")) then
         None
       else
         Some(valid(i_decision_keymaps))
@@ -224,6 +224,7 @@ lemma bootstrapObservation_ensures(decision: BootstrapDecision, write: string)
   ensures (decision.seed? ==> (write == "failed") ==> !(isDeferredObservation(bootstrapObservation(decision, write))))
   ensures (decision.seed? ==> (write == "failed") ==> isAcceptedObservation(bootstrapObservation(decision, write)))
   ensures (decision.seed? ==> (write == "failed") ==> (specObservationKeymaps(bootstrapObservation(decision, write)) == specSeedKeymaps(decision)))
+  ensures (decision.seed? ==> (write == "existing") ==> isDeferredObservation(bootstrapObservation(decision, write)))
   ensures (decision.seed? ==> (write == "not-attempted") ==> isDeferredObservation(bootstrapObservation(decision, write)))
 {
 }

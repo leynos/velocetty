@@ -27,6 +27,7 @@ export type ConfigSpanOutcome =
   | 'missing'
   | 'unreadable'
   | 'written'
+  | 'existing'
   | 'failed';
 
 /** Starts one operation and returns the callback that completes it. */

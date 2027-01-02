@@ -146,7 +146,7 @@ export const createConfigImportHarness = async (
     const fileStore = createFileKeybindingsStore({filePath: mockPaths.keybindingsPath, warn: warnMock});
     const store =
       options.failSeedWrite === true
-        ? {...fileStore, write: () => ({failure: 'other' as const, kind: 'failed' as const})}
+        ? {...fileStore, createIfAbsent: () => ({failure: 'other' as const, kind: 'failed' as const})}
         : fileStore;
     const keybindings =
       options.keybindings ??

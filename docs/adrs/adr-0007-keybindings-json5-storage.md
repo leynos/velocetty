@@ -135,3 +135,16 @@ The map keeps the persisted format equal to the runtime contract, so no adapter
 layer or migration is needed and the hot path stays a plain merge. Holding last
 known good in memory keeps a single source of truth on disk. Verbatim import
 and export make "the same format" literally true and keep user comments.
+
+### Addendum 2026-12-29 on atomic first-run creation
+
+Commit `fa2c5cb8` implements
+[#270](https://github.com/leynos/velocetty/issues/270). First-run bootstrap now
+publishes a complete seed with an atomic create-if-absent operation. When
+another process creates the file after the initial read, Velocetty keeps the
+new file and applies its contents.
+
+Supported writers share one local PID namespace. A local liveness probe cannot
+establish whether a remote publisher is active. Concurrent writers on different
+hosts or in separate PID namespaces need the cleanup policy tracked in
+[#475](https://github.com/leynos/velocetty/issues/475).

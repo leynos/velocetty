@@ -335,10 +335,18 @@ When touching keybinding storage:
   and only while `keybindings.json5` is missing, existing user keymaps may be
   copied there once; after that, `keybindings.json5` is the source of truth. A
   reload never copies, so a file deleted during a session stays deleted until
-  the next start. The create is decided from an earlier observation and is not
-  atomic against another process: a file created in between is replaced rather
-  than kept, which [#270](https://github.com/leynos/velocetty/issues/270)
-  tracks.
+  the next start. The seed uses atomic create-if-absent. If another process
+  creates the file after the first read, start-up rereads it without replacing
+  it. Start-up also rereads after a failed create. Valid content takes effect.
+  Invalid or unreadable content triggers a diagnostic and leaves the active
+  keybindings in place. If the file is still missing, the seed stays in memory
+  for this session. After publication through a symlink, the store checks that
+  the configured path still points to the created file. Temporary siblings
+  carry their publisher PID, so startup cleanup leaves files owned by a running
+  local publisher alone. The probe sees only the local PID namespace. Keep all
+  writers in that namespace. Shared-directory cleanup across hosts or
+  namespaces is tracked in
+  [#475](https://github.com/leynos/velocetty/issues/475).
 - Keep `keybindings.json5` JSON5-compatible, including comments and trailing
   commas.
 - Preserve the last known good in-memory keybindings if `keybindings.json5`
@@ -376,15 +384,19 @@ service, an importer, and a watcher; the composition root in `app/config.ts`
 wires them together.
 
 - **`KeybindingsStore`** (`app/config/keybindings-ports.ts`): the driven port
-  for the file, exposing a short `label`, `read()`, `peek()`, and `write(text)`.
-  `read()` records a `keybindings-read` span and warns on failure, while
-  `peek()` performs the same read with no span and no warning;
-  `exportKeybindings` uses `peek()` because export is a query that must not add
-  noise to the read telemetry. The port carries no filesystem path and no raw
-  error, so a caller cannot persist through anything but the port.
-  `createFileKeybindingsStore` in `app/config/keybindings-store.ts` supplies
-  the filesystem implementation, which replaces the file through a temporary
-  sibling and fails closed on an unresolvable symlink chain.
+  for the file, exposing a short `label`, `read()`, `peek()`, `write(text)`, and
+  `createIfAbsent(text)`. The last operation publishes a flushed temporary
+  sibling through a hard link. It returns `existing` if another process creates
+  the target first. A busy temporary name triggers a fresh exclusive open, up
+  to eight attempts. The store leaves occupied files untouched. `read()`
+  records a `keybindings-read` span and warns on failure, while `peek()`
+  performs the same read with no span and no warning; `exportKeybindings` uses
+  `peek()` because export is a query that must not add noise to the read
+  telemetry. The port carries no filesystem path and no raw error, so a caller
+  cannot persist through anything but the port. `createFileKeybindingsStore` in
+  `app/config/keybindings-store.ts` supplies the filesystem implementation,
+  which replaces the file through a temporary sibling and fails closed on an
+  unresolvable symlink chain.
 - **`createKeybindingsService`** (`app/config/keybindings.ts`): owns the
   last-known-good state and the reload, start, import, and export operations.
   It takes a `codec`, a `KeybindingsReporter`, and a `KeybindingsStore`, so
@@ -543,11 +555,13 @@ records are shown wrapped here. Its fields mean:
   write, so a retry that later succeeds emits only `exhausted=false` events.
 - A span's `operation` is `startup`, `reload`, `watcher-dispatch`,
   `keybindings-read`, `keybindings-write`, or `settings-write`; its `outcome` is
-  `applied`, `fallback`, or `thrown` for the import operations, `present`,
-  `missing`, `unreadable`, `written`, or `failed` for the storage operations,
-  and `applied` or `failed` for a settings write. `ms` is the elapsed time
-  rounded to a whole millisecond, so a span line is a completion record rather
-  than an in-progress marker.
+  `applied`, `fallback`, or `thrown` for the import operations. A
+  `keybindings-read` finishes as `present`, `missing`, or `unreadable`. A
+  `keybindings-write` finishes as `written`, `existing`, or `failed`. The
+  `existing` outcome means another publisher won first creation. A settings
+  write finishes as `applied` or `failed`. `ms` is the elapsed time rounded to
+  a whole millisecond, so a span line is a completion record rather than an
+  in-progress marker.
 
 `createConfigMetrics`, `createImportRecorder`, and `createConfigSpanRecorder`
 live in `app/config/config-metrics.ts`, `app/config/config-observability.ts`,
@@ -798,6 +812,12 @@ Six further modules sit behind that root, each with one responsibility:
   most once per process.
 - `app/config/keybindings-store-reporting.ts` turns the keybindings store's
   bounded results into spans, warnings, and the write-failure counter.
+- `app/config/keybindings-temporary-owner.ts` identifies the publisher PID
+  with `createTemporaryOwnerResolver`. The store uses
+  `createStaleTemporaryPredicate` to preserve files on uncertain probes. Tests
+  inject the liveness check through `FileKeybindingsStoreOptions` using
+  `isProcessRunning`. The `linkSync` method on `KeybindingsFileSystem`
+  publishes the completed file for `createIfAbsent`.
 - `app/config/keybindings-rename-retry.ts` holds the retry policy for renaming
   a temporary keybindings file into place, for the platforms that briefly
   refuse the rename.

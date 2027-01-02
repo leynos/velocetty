@@ -283,13 +283,25 @@ describe('atomic keybindings file store', () => {
     fs.writeFileSync(ownStale, 'stale', 'utf8');
     fs.writeFileSync(ownOther, 'stale', 'utf8');
     fs.writeFileSync(foreign, 'foreign', 'utf8');
-    const store = createFileKeybindingsStore({filePath});
+    const store = createFileKeybindingsStore({filePath, isProcessRunning: () => false});
 
     store.removeStaleTemporaryFiles();
 
     expect(fs.existsSync(ownStale)).toBe(false);
     expect(fs.existsSync(ownOther)).toBe(false);
     expect(fs.existsSync(foreign)).toBe(true);
+  });
+
+  test('keeps a temporary file owned by a running publisher', () => {
+    const workspace = createWorkspace();
+    const filePath = targetPathIn(workspace);
+    const active = path.join(workspace, `${TEMPORARY_PREFIX}${process.pid}.1.tmp`);
+    fs.writeFileSync(active, 'in flight', 'utf8');
+    const store = createFileKeybindingsStore({filePath});
+
+    store.removeStaleTemporaryFiles();
+
+    expect(fs.readFileSync(active, 'utf8')).toBe('in flight');
   });
 
   test('records one read span for a present, missing, and unreadable file', () => {

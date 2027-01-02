@@ -46,11 +46,13 @@ _Table 1: Configuration components._
   clears working shortcuts;
 - **bootstrap**: `decideBootstrap` decides whether a start-up may create
   `keybindings.json5`, and with what content. Only a file the last observation
-  found missing may be written; the create itself is not atomic against another
-  process, which [#270](https://github.com/leynos/velocetty/issues/270) tracks.
-  It seeds the legacy keymaps when they parsed, `{}` when the legacy config is
-  empty or was just created, and nothing when the legacy config is invalid or
-  the source fell back to defaults.
+  found missing may be seeded. The store publishes complete seed bytes through
+  an atomic create-if-absent operation, and an existing file is read instead of
+  replaced, as tracked in
+  [#270](https://github.com/leynos/velocetty/issues/270). It seeds the legacy
+  keymaps when they parsed, `{}` when the legacy config is empty or was just
+  created, and nothing when the legacy config is invalid or the source fell
+  back to defaults.
 
 Both are LemmaScript contracts in `app/config/keybindings-policy.dfy`. The
 module is pure by construction: no Electron import, no `node:fs`, no clock. The
@@ -81,27 +83,39 @@ file passes through:
 - **reload** (`import('reload')`): read and observe. It never writes.
 
 The service talks to the filesystem through the `KeybindingsStore` port, whose
-methods are `read`, `peek`, and `write`. `read` is the instrumented query used
-by the start-up and reload paths; `peek` performs the same read without a span
-or a warning, for callers such as `exportKeybindings` that must not report. A
-missing file is an accepted observation, so "no overrides" is a state, not an
-error. Import is verbatim: the text is validated and stored unchanged, so a
-user's comments survive.
+methods are `read`, `peek`, `createIfAbsent`, and `write`. `read` is the
+instrumented query used by the start-up and reload paths; `peek` performs the
+same read without a span or a warning, for callers such as `exportKeybindings`
+that must not report. A missing file is an accepted observation, so "no
+overrides" is a state, not an error. Import is verbatim: the text is validated
+and stored unchanged, so a user's comments survive.
 
 ### Store
 
 `keybindings-store.ts` is the atomic-write adapter and the only module that
-writes `keybindings.json5`. The replacement is written to a temporary sibling,
-flushed, given the target's mode, and renamed over the target. A symlinked
-target, a dangling chain included, is resolved first so the link survives; a
-cycle, an over-long chain, a read-only target, or a resolution failure is
-refused before anything is created. Any failure removes the temporary file and
-leaves the user's file untouched; there is no direct-overwrite fallback.
+writes `keybindings.json5`. A replacement is written to a temporary sibling,
+flushed, given the target's mode, and renamed over the target. First-run
+creation links a complete temporary sibling into place only while the target is
+absent. A symlinked target, a dangling chain included, is resolved first so the
+link survives. A cycle, an over-long chain, or a resolution failure is refused
+before anything is created. Replacement also refuses a read-only target. A
+successful first-run publication is checked against the configured path again,
+so a symlink replaced during publication cannot make start-up apply a seed the
+user's file did not receive. Temporary siblings record their publisher PID;
+start-up cleanup leaves files owned by a running process alone. A failed
+publication removes its temporary file and leaves the user's file untouched;
+there is no direct-overwrite fallback.
 
-Two collaborators are split out so neither retry policy nor reporting hides in
-the filesystem work. `keybindings-rename-retry.ts` retries a rename only for
-`EPERM`, `EACCES`, and `EBUSY`, up to five attempts about 40 ms apart, reports
-each refusal with a bounded category, and rethrows once the retries are
+The store delegates to three collaborators. Startup cleanup uses
+`keybindings-temporary-owner.ts` to identify inactive publishers in the local
+PID namespace. Each new sibling carries a fresh 128-bit random suffix so a
+delayed cleanup cannot predict the next name after PID reuse. Exclusive
+creation still handles collisions. Cleanup recognizes legacy numeric counters
+too. Uncertain probe results preserve the file. Concurrent writers must share
+that namespace until [#475](https://github.com/leynos/velocetty/issues/475)
+addresses cross-host cleanup. `keybindings-rename-retry.ts` retries a rename
+only for `EPERM`, `EACCES`, and `EBUSY`, up to five attempts about 40 ms apart,
+reports each refusal with a bounded category, and rethrows once the retries are
 exhausted. `keybindings-store-reporting.ts` wraps the adapter to emit the read
 and write spans, count every failed write, and log one bounded warning per
 failure route; `peek()` stays a plain read, so export adds no telemetry.
@@ -281,7 +295,8 @@ flowchart TD
   C --> D[keybindings service: startup]
   D --> E{file missing?}
   E -- yes --> F[policy: decideBootstrap]
-  F -- seed --> G[store: atomic write]
+  F -- seed --> G[store: create if absent]
+  G -- existing --> I
   F -- defer --> H[no write]
   E -- no --> I[codec: parse]
   I -- valid --> J[policy: observe]

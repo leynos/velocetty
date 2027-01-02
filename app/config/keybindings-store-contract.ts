@@ -7,6 +7,7 @@
  */
 import type {ConfigMetrics} from './config-metrics';
 import type {ConfigSpanRecorder} from './config-spans';
+import type {KeybindingsTemporaryOwner} from './keybindings-temporary-owner';
 import type {KeybindingsReadOutcome, KeybindingsStorageFailure} from './keybindings-ports';
 
 /** The errno codes with a dedicated port category; adding one is data, not a new disjunct. */
@@ -59,6 +60,7 @@ export type KeybindingsFileSystem = Pick<
   | 'lstatSync'
   | 'readlinkSync'
   | 'chmodSync'
+  | 'linkSync'
   | 'renameSync'
   | 'unlinkSync'
   | 'readdirSync'
@@ -85,6 +87,10 @@ export type RenameRetryEvent = {
 export type FileKeybindingsStoreOptions = {
   readonly filePath: string;
   readonly fs?: KeybindingsFileSystem;
+  /** Supplies a fresh sibling basename for every exclusive creation attempt. */
+  readonly temporaryName?: (fileName: string) => string;
+  /** Checks whether a temporary file's recorded publisher process still runs. */
+  readonly isProcessRunning?: (owner: KeybindingsTemporaryOwner) => boolean;
   /**
    * Counts every failed write in the shared bounded vocabulary.
    *

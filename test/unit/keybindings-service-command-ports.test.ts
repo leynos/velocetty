@@ -49,6 +49,7 @@ const createRecordingPorts = (options: {
     label: 'recording.json5',
     peek: mock((): KeybindingsReadOutcome => options.read),
     read: mock((): KeybindingsReadOutcome => options.read),
+    createIfAbsent: mock((_text: string): WriteOutcome => written),
     write: mock((_text: string): WriteOutcome => written)
   };
   const report = mock((notice: KeybindingsNotice) => {
@@ -70,7 +71,7 @@ describe('start', () => {
     // The argument is the decision's keymaps, and the written text is whatever
     // the codec produced rather than anything the service formats itself.
     expect(ports.codec.serialize.mock.calls[0]?.[0]).toEqual(KEYMAPS);
-    expect(ports.store.write.mock.calls).toEqual([[SERIALIZED_TEXT]]);
+    expect(ports.store.createIfAbsent.mock.calls).toEqual([[SERIALIZED_TEXT]]);
     expect(outcome).toEqual({
       keymaps: KEYMAPS,
       kind: 'applied',

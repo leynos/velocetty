@@ -39,9 +39,16 @@ const assertTypeContracts = (): void => {
     label: 'keybindings.json5',
     peek: () => ({kind: 'missing'}),
     read: () => ({kind: 'missing'}),
+    createIfAbsent: () => ({kind: 'written'}),
     write: () => ({kind: 'written'})
   };
-  void store;
+  const {label, peek, read, write} = store;
+  // @ts-expect-error A store cannot omit atomic publication.
+  const missingCreate: KeybindingsStore = {label, peek, read, write};
+  // @ts-expect-error A service-level application result is not a publication outcome.
+  const wrongOutcome: KeybindingsStore = {...store, createIfAbsent: () => ({kind: 'applied'})};
+  const concurrentWinner: KeybindingsStore = {...store, createIfAbsent: () => ({kind: 'existing'})};
+  void [missingCreate, wrongOutcome, concurrentWinner];
   // @ts-expect-error the port carries a short label, never a filesystem path
   const pathLabelledStore: KeybindingsStore = {...store, label: 42};
   void pathLabelledStore;
