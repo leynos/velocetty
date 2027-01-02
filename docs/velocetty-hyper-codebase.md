@@ -1573,7 +1573,7 @@ ______________________________________________________________________
 
 - `cli/api.ts` - CLI API operations
 
-- `cli/index.ts` - CLI entry point
+- `cli/index.ts` - starts `run()` from `cli/main.ts`
 
 - `electron-builder.json` - Build configuration
 
@@ -3925,7 +3925,7 @@ sequenceDiagram
 
 - `app/plugins/extensions.ts` - Available plugin hooks definition
 
-- `cli/index.ts` - CLI entry point
+- `cli/index.ts` - starts `run()` from `cli/main.ts`
 
 - `cli/api.ts` - CLI API operations
 
@@ -5047,7 +5047,7 @@ ______________________________________________________________________
 
 **CLI**:
 
-- `cli/index.ts` - CLI entry point
+- `cli/index.ts` - starts `run()` from `cli/main.ts`
 
 - `cli/api.ts` - Plugin management API
 
@@ -6993,7 +6993,23 @@ ______________________________________________________________________
 
 - `cli/api.ts` - npm registry integration for plugin validation
 
-- `cli/index.ts` - npms.io search API integration, CLI command handlers
+- `cli/index.ts` - starts `run()` from `cli/main.ts`
+
+- `cli/commands.ts` - command registration and launch flag decoding
+
+- `cli/launch-policy.ts` - path checks and Launch Services argument selection
+
+- `cli/launch.ts` - process execution and verbose child output
+
+- `cli/plugin-command.ts` - plugin command dispatch and configuration checks
+
+- `cli/plugin-search.ts` - npms.io search and response handling
+
+- `cli/command-output.ts` - output formatting and delivery
+
+- `cli/errors.ts` - expected CLI failures
+
+- `cli/main.ts` - per-invocation CLI orchestration and launch preparation
 
 - `typings/common.d.ts` - Typed IPC event definitions, MainEvents/RendererEvents
 

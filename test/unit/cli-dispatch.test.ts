@@ -58,6 +58,32 @@ describe('named command dispatch', () => {
     expect(result.stderr.match(/does not exist/g)).toHaveLength(1);
   });
 
+  test('reports help at the process boundary without exiting from the parser', () => {
+    const result = runCli(['--help']);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Usage: hyper');
+    expect(result.stderr).toBe('');
+  });
+
+  test('the help command still reports the same usage at the process boundary', () => {
+    const result = runCli(['help']);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Usage: hyper');
+    expect(result.stdout).toContain('Output usage information');
+    expect(result.stderr).toBe('');
+  });
+
+  test('reports unknown options at the process boundary and preserves help', () => {
+    const result = runCli(['--verbos']);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('The option "--verbos" is unknown.');
+    expect(result.stdout).toContain('Usage: hyper');
+    expect(result.stderr).toBe('');
+  });
+
   test('reports an expected failure without a stack trace', () => {
     const result = runCli([path.join(repositoryRoot, 'no-such-directory')]);
 

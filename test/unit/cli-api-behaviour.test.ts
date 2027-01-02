@@ -3,7 +3,7 @@ import {expect, test} from 'bun:test';
 import {isObject, isString} from '@shared/types/guards';
 
 import JSON5 from 'json5';
-import {readFileSync} from 'node:fs';
+import {checkConfig} from '../../cli/plugin-command';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -535,6 +535,7 @@ test('configPath reports an inaccessible Velocetty config instead of falling thr
   // instead would read a different configuration than the application does.
   expect(api.configPath).toBe(velocettyPath);
   expect(api.configInspection).toBe('inaccessible');
+  expect(() => checkConfig(api)).toThrow(`Config file could not be read: ${velocettyPath}`);
 });
 
 test('a config path whose inspection fails for another reason is inaccessible, not absent', () => {
@@ -594,16 +595,13 @@ test.each([
 });
 
 test('the not-found path names the Velocetty creation path', () => {
-  const cliIndexSource = readFileSync(path.join(CLI_DIRECTORY, 'index.ts'), 'utf8');
   const expectedPath = path.join('/tmp/velocetty-xdg', 'Velocetty', 'config.json5');
   const {api} = createCliHarness({
     env: {NODE_ENV: 'production', XDG_CONFIG_HOME: '/tmp/velocetty-xdg'},
     existingPaths: new Set()
   });
 
-  // `checkConfig` interpolates `api.configPath`, so the message the user sees
-  // is only correct while the resolver's creation path stays in Velocetty.
-  expect(cliIndexSource).toMatch(/Config file not found: \$\{api\.configPath\}/);
+  expect(() => checkConfig(api)).toThrow('Config file not found: ' + expectedPath);
   expect(api.exists()).toBe(false);
   expect(api.configPath).toBe(expectedPath);
 });

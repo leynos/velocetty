@@ -678,6 +678,46 @@ whole application. Their collaborators — module resolution, filesystem
 inspection, sinks, and applied state — differ, but each seam is small enough to
 exercise without Electron or a real clock.
 
+### CLI entry point
+
+The executable entry point in `cli/index.ts` calls `run()` from `cli/main.ts`.
+`cli/commands.ts` registers the plugin and informational commands and parses
+launch flags with a fresh `args` parser. It returns either a parsed command or
+launch request, or a help/unknown-option request. It does not print usage or
+change process exit state. The parser disables `args`' automatic help and exit
+behaviour; the process boundary reports those requests through injected
+callbacks.
+
+The `Invocation` passed to `main` requires a parser and command ports, plus the
+usage reporter and exit-code setter. It also carries `LaunchInputs` (`cwd`,
+`env`, and an `inspect` function) and a launcher with a platform and
+`LaunchPorts`. `main` reads no process globals. `run()` supplies `process.argv`,
+`process.cwd()`, `process.env`, the filesystem adapter, and those
+process-facing callbacks. It creates production command ports inside the
+invocation, including loading the plugin API there rather than when
+`cli/main.ts` is imported. Tests supply synthetic parsers, command ports and
+inspection results.
+
+`cli/plugin-command.ts` returns plain error text and uses a domain-shaped
+output port. `cli/command-output.ts` owns terminal formatting, including
+colour, progress and aligned search results. The search adapter validates
+registry responses before the output adapter formats them.
+
+### macOS launcher
+
+`cli/launch-policy.ts` resolves paths and builds the application environment
+from the invocation ports. `cli/launch.ts` executes that request. For ordinary
+macOS launches, the `executeFile` adapter uses `execFile` to run
+`/usr/bin/open` with `-b co.zeit.hyper` and one argument per resolved path. The
+process ports receive request objects with an executable, argument array and
+options, so no shell interprets the paths. Verbose launches and launches on
+other platforms use the injected `spawn` port. Verbose mode forwards both
+output streams. `test/unit/cli-launch.test.ts` supplies launch inputs and
+process ports to test these choices and runs the production adapter with a
+controlled child. The tests use fake path existence instead of creating test
+directories. They cannot verify native Launch Services delivery because CI does
+not register the packaged app as the handler for its bundle identifier.
+
 ### Plugin loading
 
 `createPluginLoader` in `app/plugins-load.ts` builds the loader for one
