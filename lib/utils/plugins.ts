@@ -658,8 +658,7 @@ const loadModules = () => {
   });
 
   const deprecatedPlugins = getRemotePlugins().getDeprecatedConfig();
-  Object.keys(deprecatedPlugins).forEach((name) => {
-    const {css} = deprecatedPlugins[name];
+  Object.entries(deprecatedPlugins).forEach(([name, {css}]) => {
     if (css.length > 0) {
       console.warn(`Warning: "${name}" plugin uses some deprecated CSS classes (${css.join(', ')}).`);
     }
@@ -888,7 +887,9 @@ export function decorateSessionsReducer(fn: ISessionReducer) {
 
 // redux middleware generator
 export const middleware: Middleware<{}, HyperState, Dispatch<HyperActions>> = (store) => (next) => (action) => {
-  const nextMiddleware = (remaining: Middleware[]) => (action_: any) =>
-    remaining.length > 0 ? remaining[0](store)(nextMiddleware(remaining.slice(1)))(action_) : next(action_);
+  const nextMiddleware = (remaining: Middleware[]) => (action_: any) => {
+    const current = remaining.at(0);
+    return current ? current(store)(nextMiddleware(remaining.slice(1)))(action_) : next(action_);
+  };
   return nextMiddleware(middlewares)(action);
 };

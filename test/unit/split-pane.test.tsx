@@ -34,10 +34,10 @@ test('applies drag deltas from the pointer-anchored drag-start snapshot instead 
     mousemoveBatches: [[{clientX: 352, clientY: 0}], [{clientX: 362, clientY: 0}]],
     assertResizeCalls: (resizeCalls) => {
       expect(resizeCalls).toHaveLength(2);
-      expect(resizeCalls[0][0]).toBeCloseTo(0.35, 12);
-      expect(resizeCalls[0][1]).toBeCloseTo(0.65, 12);
-      expect(resizeCalls[1][0]).toBeCloseTo(0.36, 12);
-      expect(resizeCalls[1][1]).toBeCloseTo(0.64, 12);
+      expect(resizeCalls[0]?.[0]).toBeCloseTo(0.35, 12);
+      expect(resizeCalls[0]?.[1]).toBeCloseTo(0.65, 12);
+      expect(resizeCalls[1]?.[0]).toBeCloseTo(0.36, 12);
+      expect(resizeCalls[1]?.[1]).toBeCloseTo(0.64, 12);
     },
     afterMouseUp: (divider) => {
       expect(divider.style.left).toBe('');
@@ -63,10 +63,10 @@ test('applies drag deltas from the pointer-anchored drag-start snapshot for hori
     mousemoveBatches: [[{clientX: 0, clientY: 172}], [{clientX: 0, clientY: 182}]],
     assertResizeCalls: (resizeCalls) => {
       expect(resizeCalls).toHaveLength(2);
-      expect(resizeCalls[0][0]).toBeCloseTo(0.425, 12);
-      expect(resizeCalls[0][1]).toBeCloseTo(0.575, 12);
-      expect(resizeCalls[1][0]).toBeCloseTo(0.45, 12);
-      expect(resizeCalls[1][1]).toBeCloseTo(0.55, 12);
+      expect(resizeCalls[0]?.[0]).toBeCloseTo(0.425, 12);
+      expect(resizeCalls[0]?.[1]).toBeCloseTo(0.575, 12);
+      expect(resizeCalls[1]?.[0]).toBeCloseTo(0.45, 12);
+      expect(resizeCalls[1]?.[1]).toBeCloseTo(0.55, 12);
     },
     afterMouseUp: (divider) => {
       expect(divider.style.top).toBe('');
@@ -96,8 +96,8 @@ test('supports keyboard resizing and separator semantics', async () => {
     });
 
     expect(resizeCalls).toHaveLength(3);
-    expect(resizeCalls[0][0]).toBeCloseTo(0.35, 12);
-    expect(resizeCalls[0][1]).toBeCloseTo(0.65, 12);
+    expect(resizeCalls[0]?.[0]).toBeCloseTo(0.35, 12);
+    expect(resizeCalls[0]?.[1]).toBeCloseTo(0.65, 12);
     expect(resizeCalls[1]).toEqual([1, 0]);
     expect(resizeCalls[2]).toEqual([0, 1]);
   } finally {

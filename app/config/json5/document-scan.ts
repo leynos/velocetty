@@ -126,7 +126,7 @@ export const valueTextEnd = (doc: string, property: Json5ObjectProperty): number
 export const scanTrailingCommentEnd = (position: TextPosition): number => {
   const {doc} = position;
   let index = position.index;
-  while (isIndentationCharacter(doc[index])) {
+  while (isIndentationCharacter(doc.charAt(index))) {
     index += 1;
   }
   if (doc.startsWith('//', index)) {

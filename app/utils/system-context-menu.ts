@@ -1,3 +1,8 @@
+/**
+ * @file Manage per-user Windows Explorer context-menu registry entries.
+ * The command table in app/start.ts receives add and
+ * remove to toggle the terminal shortcut on folders and drives.
+ */
 import * as Registry from 'native-reg';
 import type {HKEY} from 'native-reg';
 
@@ -11,7 +16,7 @@ const regParts = [
   {key: 'command', name: '', value: `${appPath} "%V"`},
   {name: '', value: 'Open &Hyper here'},
   {name: 'Icon', value: `${appPath}`}
-];
+] as const;
 
 function addValues(hyperKey: HKEY, commandKey: HKEY) {
   try {

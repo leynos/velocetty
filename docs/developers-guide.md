@@ -1765,21 +1765,21 @@ those flags.
 
 `make all` runs typechecking and linting separately. `make typecheck` runs
 `bun run check:types` to compile `tsconfig.typecheck.json`. This project
-inherits `strict`, `useUnknownInCatchVariables`,
-`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`, and
-`verbatimModuleSyntax` from `tsconfig.base.json`. It relaxes
-`noUncheckedIndexedAccess`. It includes `app/`, `lib/`, `cli/`, `typings/`,
+inherits `strict`, `noImplicitOverride`, `noUncheckedIndexedAccess`,
+`useUnknownInCatchVariables`, `noPropertyAccessFromIndexSignature`,
+`exactOptionalPropertyTypes`, and `verbatimModuleSyntax` from
+`tsconfig.base.json`. It includes `app/`, `lib/`, `cli/`, `typings/`,
 `shared/src/`, and `test/`.
 
-Those remaining relaxations are a measured ratchet, not an oversight. Enabling
-`noImplicitOverride` required 17 `TS4114` repairs across five files. An earlier
-attempt to turn every base flag on reported 408 errors across 69 files;
-`noUncheckedIndexedAccess` accounts for most of them, because
+The strictness flags were enabled incrementally. `noImplicitOverride` required
+17 `TS4114` repairs across five files. An earlier attempt to turn every base
+flag on reported 408 errors across 69 files. On this stack,
+`noUncheckedIndexedAccess` surfaced 271 diagnostics, including test fixtures
+and the optional-property interactions introduced by the preceding ratchet
+step. Checked fixture access now fails clearly when an expected entry is
+missing; production code guards genuinely optional lookups.
 `seamless-immutable` maps an immutable record to an index access that yields
-`T | undefined`. Strict nullability, which is now on, is what catches the
-defects that matter: a lookup that can miss, a callback that can be absent, and
-a `catch` binding that is `unknown`. The index-access flag is the next step on
-the ratchet, one directory at a time.
+`T | undefined`, so those lookups also need explicit handling.
 
 Enabling `exactOptionalPropertyTypes` resolved 84 diagnostics on the current
 stack. Local contracts permit explicit `undefined` when producers supply it. In
@@ -1824,9 +1824,8 @@ Run the omitted projects before pushing a change that touches `shared/`,
 - `bun run build:packages`
 - `bunx tsgo --project app/tsconfig.build.json`
 
-One accepted cost follows from this arrangement. `shared/src/` is typechecked
-twice, once relaxed and once strict, so a fix that satisfies the strict project
-stays valid under the relaxed one.
+Both the root typecheck and the shared build check `shared/src/` with the same
+strict base settings. The shared build also emits declarations.
 
 ## Tests
 

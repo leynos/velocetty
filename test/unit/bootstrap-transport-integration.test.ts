@@ -663,7 +663,7 @@ describe('bootstrap transport event wiring', () => {
     let outputBytes = 0;
     for (let index = 0; index < count; index += 1) {
       outputBytes += Buffer.byteLength(`chunk-${index}`);
-      expect(dataCalls[index].args).toEqual([{uid, data: `chunk-${index}`, outputBytes}]);
+      expect(dataCalls[index]?.args).toEqual([{uid, data: `chunk-${index}`, outputBytes}]);
     }
   });
 

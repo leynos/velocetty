@@ -63,11 +63,17 @@ const sessionExtraOptionsSchema: z.ZodType<sessionExtraOptions> = z
   })
   .strict();
 
+const firstSessionOptionIssue = <T>(issues: readonly T[]): T => {
+  const issue = issues.at(0);
+  if (issue === undefined) throw new InvalidSessionExtraOptionsError('Session options payload is invalid.');
+  return issue;
+};
+
 const parseSessionExtraOptions = (payload: sessionExtraOptions = {}): sessionExtraOptions => {
   const parsed = sessionExtraOptionsSchema.safeParse(payload);
   if (parsed.success) return parsed.data;
 
-  const [issue] = parsed.error.issues;
+  const issue = firstSessionOptionIssue(parsed.error.issues);
   if (issue.code === 'unrecognized_keys') {
     throw new InvalidSessionExtraOptionsError(`Session option "${issue.keys.join(', ')}" is not supported.`);
   }
@@ -384,7 +390,9 @@ export function newWindow(
 
   window.on('move', () => {
     const position = window.getPosition();
-    rpc.emit('move', {bounds: {x: position[0], y: position[1]}});
+    const x = position.at(0);
+    const y = position.at(1);
+    if (x !== undefined && y !== undefined) rpc.emit('move', {bounds: {x, y}});
   });
   rpc.on('close', () => {
     window.close();

@@ -1,5 +1,6 @@
 /** @file Ordered PTY recovery when a plugin throws or rejects while forwarding output. */
 import {expect, test} from 'bun:test';
+import {requiredAt} from '../testUtils/required-at';
 import type {Middleware} from 'redux';
 import {OUTPUT_HIGH_WATER_BYTES} from '../../app/session-output-flow';
 import {OutputWriteDiagnostics} from '../../lib/utils/output-write-diagnostics';
@@ -47,7 +48,7 @@ for (const failure of ['throw', 'reject'] as const) {
     f.forwardLate();
     expect(f.writes.map(({data}) => data)).toEqual(['prefix']);
     expect(f.acknowledgements).toEqual([]);
-    f.writes[0].parsed();
+    requiredAt(f.writes, 0).parsed();
     f.flush();
     expect(f.acknowledgements).toEqual([f.offset]);
     f.forwardLate();
@@ -60,17 +61,17 @@ for (const failure of ['throw', 'reject'] as const) {
   test(`a ${failure} after forwarding waits for every write, then releases the PTY in order`, async () => {
     const f = failingOnce(failure, ['prefix', 'body']);
     expect(f.writes.map(({data}) => data)).toEqual(['prefix', 'body']);
-    f.writes[0].parsed();
+    requiredAt(f.writes, 0).parsed();
     await f.finish();
     expect(f.acknowledgements).toEqual([]);
     const later = f.source('later');
     f.store.dispatch(later.action);
     expect(f.writes.map(({data}) => data)).toEqual(['prefix', 'body', 'later']);
-    f.writes[2].parsed();
+    requiredAt(f.writes, 2).parsed();
     f.flush();
     expect(f.acknowledgements).toEqual([]);
     expect(f.pauses).toEqual([true]);
-    f.writes[1].parsed();
+    requiredAt(f.writes, 1).parsed();
     f.flush();
     expect(f.acknowledgements).toEqual([later.offset]);
     expect(f.pauses).toEqual([true, false]);
@@ -89,7 +90,7 @@ for (const failure of ['throw', 'reject'] as const) {
     expect(f.pauses).toEqual([true, false]);
     const later = f.source('later');
     f.store.dispatch(later.action);
-    f.writes[0].parsed();
+    requiredAt(f.writes, 0).parsed();
     f.flush();
     expect(f.acknowledgements).toEqual([f.offset, later.offset]);
     f.close();
@@ -98,7 +99,7 @@ for (const failure of ['throw', 'reject'] as const) {
 
 test('rejection after parsing schedules recovery without another PTY write', async () => {
   const f = failingOnce('reject', ['body']);
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([]);
   await f.finish();
@@ -142,7 +143,7 @@ test('an empty failed batch cannot leapfrog an earlier parser callback', () => {
   expect(() => f.store.dispatch(failed.action)).toThrow(fault);
   f.flush();
   expect(f.acknowledgements).toEqual([]);
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([failed.offset]);
   f.close();

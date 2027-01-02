@@ -3,6 +3,7 @@ import {expect, test} from 'bun:test';
 import fc from 'fast-check';
 import {OutputSourceQueue, type OutputSourceGroup} from '../../lib/utils/output-source-group';
 import {fastCheckRunCount} from '../testUtils/fast-check-runs';
+import {requiredAt} from '../testUtils/required-at';
 
 type Invocation = {
   source: OutputSourceGroup;
@@ -28,7 +29,7 @@ function isBlocked(group: Invocation): boolean {
 
 function finishFragment(group: Invocation, fragment: number): void {
   if (group.writes.length === 0) return;
-  const write = group.writes[fragment % group.writes.length];
+  const write = requiredAt(group.writes, fragment % group.writes.length);
   write.parsed = true;
   write.finish();
 }
@@ -87,7 +88,7 @@ class SourceModel {
   step(action: Operation): void {
     if (action.kind === 'begin') this.begin(action.increment);
     else if (action.kind === 'drain') this.drain();
-    else if (this.pending.length > 0) this.update(this.pending[action.index % this.pending.length], action);
+    else if (this.pending.length > 0) this.update(requiredAt(this.pending, action.index % this.pending.length), action);
     expect(this.actual).toEqual(this.expected);
   }
 }

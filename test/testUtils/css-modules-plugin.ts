@@ -16,7 +16,8 @@ const extractClassNames = (css: string): string[] => {
   // Match CSS class selectors (e.g., .className, .class-name, .class_name)
   const classRegex = /\.([a-zA-Z_-][a-zA-Z0-9_-]*)/g;
   for (const match of css.matchAll(classRegex)) {
-    classNames.push(match[1]);
+    const className = match.at(1);
+    if (className !== undefined) classNames.push(className);
   }
   return [...new Set(classNames)]; // Remove duplicates
 };

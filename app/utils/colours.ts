@@ -56,9 +56,8 @@ export function getColorMap(colors: ColorMap | readonly string[]): ColorMap | Re
   }
   const result: Record<string, string> = {};
   for (const [index, color] of colors.entries()) {
-    if (index < colorList.length) {
-      result[colorList[index]] = color;
-    }
+    const colorName = colorList.at(index);
+    if (colorName !== undefined) result[colorName] = color;
   }
   return result;
 }

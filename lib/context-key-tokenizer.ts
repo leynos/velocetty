@@ -81,7 +81,7 @@ const isDigit = (char: string) => /[0-9]/u.test(char);
 const isIdentifierStart = (char: string) => /[A-Za-z_$]/u.test(char);
 const isIdentifierPart = (char: string) => /[A-Za-z0-9_.$]/u.test(char);
 const isNumberStart = (reader: SourceReader, pos: Position): boolean => {
-  const char = reader.source[pos.value];
+  const char = reader.source.charAt(pos.value);
   if (isDigit(char)) {
     return true;
   }
@@ -127,7 +127,7 @@ const readString = (reader: SourceReader, startPos: Position): ReadResult => {
   let value = '';
 
   while (cursor.value < source.length) {
-    const char = source[cursor.value];
+    const char = source.charAt(cursor.value);
     if (char === quote) {
       return {
         token: {
@@ -156,13 +156,13 @@ const readString = (reader: SourceReader, startPos: Position): ReadResult => {
 
 const readFractionalPart = (reader: SourceReader, pos: Position, start: Position): Position => {
   const {source} = reader;
-  if (source[pos.value] !== '.') {
+  if (source.charAt(pos.value) !== '.') {
     return pos;
   }
 
   let current = pos.advance();
   const fractionStart = current;
-  while (current.value < source.length && isDigit(source[current.value])) {
+  while (current.value < source.length && isDigit(source.charAt(current.value))) {
     current = current.advance();
   }
 
@@ -178,7 +178,7 @@ const isExponentMarker = (char: string): boolean => {
 };
 
 const advanceAfterOptionalSign = (reader: SourceReader, pos: Position): Position => {
-  const char = reader.source[pos.value];
+  const char = reader.source.charAt(pos.value);
   if (char === '+' || char === '-') {
     return pos.advance();
   }
@@ -189,7 +189,7 @@ const readExponentDigits = (reader: SourceReader, pos: Position, start: Position
   const digitStart = pos;
   let current = pos;
 
-  while (current.value < reader.source.length && isDigit(reader.source[current.value])) {
+  while (current.value < reader.source.length && isDigit(reader.source.charAt(current.value))) {
     current = current.advance();
   }
 
@@ -202,7 +202,7 @@ const readExponentDigits = (reader: SourceReader, pos: Position, start: Position
 
 const readExponentPart = (reader: SourceReader, pos: Position, start: Position): Position => {
   const {source} = reader;
-  if (!isExponentMarker(source[pos.value])) {
+  if (!isExponentMarker(source.charAt(pos.value))) {
     return pos;
   }
 
@@ -214,11 +214,11 @@ const readExponentPart = (reader: SourceReader, pos: Position, start: Position):
 const readNumber = (reader: SourceReader, startPos: Position): ReadResult => {
   const {source} = reader;
   let cursor = startPos;
-  if (source[cursor.value] === '-') {
+  if (source.charAt(cursor.value) === '-') {
     cursor = cursor.advance();
   }
 
-  while (cursor.value < source.length && isDigit(source[cursor.value])) {
+  while (cursor.value < source.length && isDigit(source.charAt(cursor.value))) {
     cursor = cursor.advance();
   }
 
@@ -240,7 +240,7 @@ const readNumber = (reader: SourceReader, startPos: Position): ReadResult => {
 const readIdentifier = (reader: SourceReader, startPos: Position): ReadResult => {
   const {source} = reader;
   let cursor = startPos.advance();
-  while (cursor.value < source.length && isIdentifierPart(source[cursor.value])) {
+  while (cursor.value < source.length && isIdentifierPart(source.charAt(cursor.value))) {
     cursor = cursor.advance();
   }
 
@@ -277,7 +277,7 @@ const readIdentifier = (reader: SourceReader, startPos: Position): ReadResult =>
 };
 
 const tryTokenizeWhitespace = (reader: SourceReader, pos: Position): number | null => {
-  return isWhitespace(reader.source[pos.value]) ? pos.value + 1 : null;
+  return isWhitespace(reader.source.charAt(pos.value)) ? pos.value + 1 : null;
 };
 
 /**
@@ -309,16 +309,16 @@ const singleCharOperatorToken = (lexeme: string, pos: Position): Token | null =>
   isSingleCharOperator(lexeme) ? {kind: 'operator', lexeme, index: pos.value} : null;
 
 const tryTokenizeParenthesis = (reader: SourceReader, pos: Position): TokenizeResult =>
-  emitToken(parenthesisToken(reader.source[pos.value], pos), pos);
+  emitToken(parenthesisToken(reader.source.charAt(pos.value), pos), pos);
 
 const tryTokenizeTwoCharOperator = (reader: SourceReader, pos: Position): TokenizeResult =>
   emitToken(twoCharOperatorToken(reader.source.slice(pos.value, pos.value + 2), pos), pos);
 
 const tryTokenizeSingleCharOperator = (reader: SourceReader, pos: Position): TokenizeResult =>
-  emitToken(singleCharOperatorToken(reader.source[pos.value], pos), pos);
+  emitToken(singleCharOperatorToken(reader.source.charAt(pos.value), pos), pos);
 
 const tryTokenizeString = (reader: SourceReader, pos: Position): TokenizeResult => {
-  const char = reader.source[pos.value];
+  const char = reader.source.charAt(pos.value);
   if (char !== '"' && char !== "'") {
     return null;
   }
@@ -337,7 +337,7 @@ const tryTokenizeNumber = (reader: SourceReader, pos: Position): TokenizeResult 
 };
 
 const tryTokenizeIdentifier = (reader: SourceReader, pos: Position): TokenizeResult => {
-  if (!isIdentifierStart(reader.source[pos.value])) {
+  if (!isIdentifierStart(reader.source.charAt(pos.value))) {
     return null;
   }
 
@@ -372,7 +372,7 @@ export const tokenize = (source: string): Token[] => {
       continue;
     }
 
-    const char = source[pos.value];
+    const char = source.charAt(pos.value);
     throw new WhenExpressionSyntaxError(`Unexpected token '${char}'`, source, pos.value);
   }
 

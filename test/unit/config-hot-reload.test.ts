@@ -7,6 +7,7 @@
  * - Classification helpers work correctly
  */
 import {describe, it, expect} from 'bun:test';
+import {requiredAt} from '../testUtils/required-at';
 import type {configOptions, ConfigReloadDiagnostic} from '@shared/types/config';
 import {defaultConfigOptions} from '../testUtils/default-config';
 import {
@@ -92,7 +93,7 @@ describe('config-hot-reload', () => {
       const result = detectConfigChanges(oldConfig, newConfig);
 
       expect(result.length).toBe(1);
-      expect(result[0].path).toBe('fontSize');
+      expect(requiredAt(result, 0).path).toBe('fontSize');
     });
 
     it('should detect multiple changes', () => {
@@ -129,7 +130,7 @@ describe('config-hot-reload', () => {
       const result = detectConfigChanges(oldConfig, newConfig);
 
       expect(result.length).toBe(1);
-      expect(result[0].path).toBe('windowSize');
+      expect(requiredAt(result, 0).path).toBe('windowSize');
     });
 
     it('should handle removed keys', () => {
@@ -139,7 +140,7 @@ describe('config-hot-reload', () => {
       const result = detectConfigChanges(oldConfig, newConfig);
 
       expect(result.length).toBe(1);
-      expect(result[0].path).toBe('windowSize');
+      expect(requiredAt(result, 0).path).toBe('windowSize');
     });
   });
 
@@ -189,7 +190,7 @@ describe('config-hot-reload', () => {
       expect(result.restartChanges.length).toBe(1);
       expect(liveChangePaths).toContain('fontSize');
       expect(liveChangePaths).toContain('backgroundColor');
-      expect(result.restartChanges[0].path).toBe('shell');
+      expect(requiredAt(result.restartChanges, 0).path).toBe('shell');
     });
   });
 
@@ -261,7 +262,7 @@ describe('config-hot-reload', () => {
       expect(result).not.toHaveProperty('errors');
       expect(result.appliedLive).toContain('fontSize');
       expect(applied.length).toBe(1);
-      expect(applied[0].fontSize).toBe(14);
+      expect(requiredAt(applied, 0).fontSize).toBe(14);
     });
 
     it('should queue restart-required changes', () => {
@@ -271,7 +272,7 @@ describe('config-hot-reload', () => {
       const result = handler.processReload(makeConfig({shell: '/bin/zsh'}));
 
       expect(result.restartRequired.length).toBe(1);
-      expect(result.restartRequired[0].path).toBe('shell');
+      expect(requiredAt(result.restartRequired, 0).path).toBe('shell');
       expect(handler.isRestartRequired()).toBe(true);
       expect(warnings.length).toBe(1);
     });
@@ -296,7 +297,7 @@ describe('config-hot-reload', () => {
 
       // Restart changes queued
       expect(result.restartRequired.length).toBe(1);
-      expect(result.restartRequired[0].path).toBe('shell');
+      expect(requiredAt(result.restartRequired, 0).path).toBe('shell');
     });
 
     it('should not apply live changes when autoApplyLive is false', () => {
@@ -349,7 +350,7 @@ describe('config-hot-reload', () => {
       // First reload - change shell
       handler.processReload(makeConfig({shell: '/bin/zsh', updateChannel: 'stable'}));
       expect(handler.getPendingRestartDiagnostics().length).toBe(1);
-      expect(handler.getPendingRestartDiagnostics()[0].path).toBe('shell');
+      expect(requiredAt(handler.getPendingRestartDiagnostics(), 0).path).toBe('shell');
 
       // Second reload - change updateChannel (shell change still pending)
       // Note: updateChannel will be detected as changed from original baseline
@@ -372,7 +373,7 @@ describe('config-hot-reload', () => {
       // First reload - change shell to zsh
       handler.processReload(makeConfig({shell: '/bin/zsh'}));
       expect(handler.getPendingRestartDiagnostics().length).toBe(1);
-      expect(handler.getPendingRestartDiagnostics()[0].path).toBe('shell');
+      expect(requiredAt(handler.getPendingRestartDiagnostics(), 0).path).toBe('shell');
 
       // Second reload - change shell again to fish
       // The diagnostic should be updated, not duplicated
@@ -381,9 +382,9 @@ describe('config-hot-reload', () => {
 
       // Should still only have 1 pending change (not 2)
       expect(pending.length).toBe(1);
-      expect(pending[0].path).toBe('shell');
+      expect(requiredAt(pending, 0).path).toBe('shell');
       // The message should reflect the most recent change
-      expect(pending[0].message).toContain('/bin/fish');
+      expect(requiredAt(pending, 0).message).toContain('/bin/fish');
     });
 
     it('should return success false when applyLiveConfig throws', () => {

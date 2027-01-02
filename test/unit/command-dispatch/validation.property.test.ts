@@ -237,3 +237,21 @@ test(
   },
   TIMEOUT_MS
 );
+
+const hiddenPayload = (value?: unknown) => Object.defineProperty({}, 'value', {value, enumerable: false});
+
+test('a required own field is validated even if it is non-enumerable', () => {
+  const validate = realValidator({type: 'object', properties: {value: {type: 'string'}}, required: ['value']});
+  expect(validate(asCommandId(COMMAND), hiddenPayload('valid')).ok).toBe(true);
+  expect(validate(asCommandId(COMMAND), hiddenPayload(7)).ok).toBe(false);
+  expect(validate(asCommandId(COMMAND), hiddenPayload()).ok).toBe(false);
+});
+
+test('a permissive field schema still requires a JSON value when a hidden property is present', () => {
+  const validate = realValidator({type: 'object', properties: {value: {}}});
+  const id = asCommandId(COMMAND);
+  expect(validate(id, {}).ok).toBe(true);
+  expect(validate(id, hiddenPayload(null)).ok).toBe(true);
+  const symbol = Symbol('private');
+  expect(validate(id, hiddenPayload(symbol)).ok).toBe(false);
+});

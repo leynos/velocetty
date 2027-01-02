@@ -11,6 +11,7 @@ import path from 'node:path';
 
 import {createPluginLoader, type PluginModule} from '../../app/plugins-load';
 import type {NotificationDetails} from '../../app/utils/notification-log';
+import {requiredAt} from '../testUtils/required-at';
 
 /*
  * The loader resolves each plugin's manifest with `path.resolve`, so every
@@ -102,7 +103,7 @@ test('a successful load reports the plugin by position, never by name or version
     )
   );
 
-  const [plugin] = load([PLUGIN_DIRECTORY]);
+  const plugin = requiredAt(load([PLUGIN_DIRECTORY]), 0);
 
   expect(logs).toEqual(['Plugin 1 loaded.']);
   expect(warnings).toEqual([]);
@@ -119,7 +120,7 @@ test('a missing manifest warns by position and still loads the plugin', () => {
     registryOf([PLUGIN_DIRECTORY, {decorateConfig: (config: string) => config}])
   );
 
-  const [plugin] = load([PLUGIN_DIRECTORY]);
+  const plugin = requiredAt(load([PLUGIN_DIRECTORY]), 0);
 
   expect(warnings).toEqual(['No package.json found for plugin 1.']);
   expect(logs).toEqual(['Plugin 1 loaded.']);
@@ -190,5 +191,5 @@ test('positions count across the installed and local lists', () => {
   // installed one failed to load.
   expect(loaded).toHaveLength(1);
   expect(warnings).toEqual(['Plugin 1 failed to load.']);
-  expect(loaded[0]._version).toBe(PLUGIN_VERSION);
+  expect(loaded[0]?._version).toBe(PLUGIN_VERSION);
 });

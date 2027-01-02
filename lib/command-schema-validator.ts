@@ -186,7 +186,11 @@ const jsonEquals = (left: JsonValue, right: JsonValue): boolean => {
   if (leftKeys.length !== Object.keys(right).length) {
     return false;
   }
-  return leftKeys.every((key) => has(right, key) && jsonEquals(left[key], right[key]));
+  const rightEntries = new Map(Object.entries(right));
+  return Object.entries(left).every(([key, leftValue]) => {
+    const rightValue = rightEntries.get(key);
+    return rightValue !== undefined && jsonEquals(leftValue, rightValue);
+  });
 };
 
 /** Accumulates issues while walking one value against one schema. */
@@ -212,6 +216,23 @@ export const validateAgainstSchema = (schema: JsonObject, value: unknown): Comma
   return walk.issues;
 };
 
+type ValidationLocation = Readonly<{instancePath: string; schemaPath: string; walk: Walk}>;
+
+const checkChoices = (schema: JsonObject, value: JsonValue, {instancePath, schemaPath, walk}: ValidationLocation) => {
+  const constValue = Object.hasOwn(schema, 'const') ? schema['const'] : undefined;
+  if (constValue !== undefined && !jsonEquals(constValue, value)) {
+    report(walk, 'const', instancePath, `${schemaPath}/const`, `should be equal to ${describe(constValue)}`);
+  }
+
+  const enumValues = asJsonList(schema['enum']);
+  if (enumValues.length > 0) {
+    const permitted = enumValues.some((candidate) => jsonEquals(candidate, value));
+    if (!permitted) {
+      report(walk, 'enum', instancePath, `${schemaPath}/enum`, 'should be equal to one of the allowed values');
+    }
+  }
+};
+
 const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, schemaPath: string, walk: Walk): void => {
   const types = has(schema, 'type') ? asStringList(schema['type']) : [];
   if (types.length > 0) {
@@ -223,18 +244,7 @@ const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, sc
     }
   }
 
-  const constValue = schema['const'];
-  if (has(schema, 'const') && !jsonEquals(constValue, value)) {
-    report(walk, 'const', instancePath, `${schemaPath}/const`, `should be equal to ${describe(constValue)}`);
-  }
-
-  const enumValues = asJsonList(schema['enum']);
-  if (enumValues.length > 0) {
-    const permitted = enumValues.some((candidate) => jsonEquals(candidate, value));
-    if (!permitted) {
-      report(walk, 'enum', instancePath, `${schemaPath}/enum`, 'should be equal to one of the allowed values');
-    }
-  }
+  checkChoices(schema, value, {instancePath, schemaPath, walk});
 
   if (isString(value)) {
     // JSON Schema counts characters, not UTF-16 code units.
@@ -295,10 +305,14 @@ const walkNode = (schema: JsonObject, value: JsonValue, instancePath: string, sc
   }
 
   for (const [name, childSchema] of Object.entries(known)) {
-    if (!Object.hasOwn(value, name) || !isJsonObject(childSchema)) {
+    if (!Object.hasOwn(value, name) || !isJsonObject(childSchema)) continue;
+    const propertyValue = value[name];
+    // The initial JSON check only traverses enumerable entries.
+    if (!isJsonValue(propertyValue)) {
+      report(walk, 'type', `${instancePath}/${name}`, `${schemaPath}/properties/${name}`, 'should be a JSON value');
       continue;
     }
-    walkNode(childSchema, value[name], `${instancePath}/${name}`, `${schemaPath}/properties/${name}`, walk);
+    walkNode(childSchema, propertyValue, `${instancePath}/${name}`, `${schemaPath}/properties/${name}`, walk);
   }
 
   if (schema['additionalProperties'] === false) {

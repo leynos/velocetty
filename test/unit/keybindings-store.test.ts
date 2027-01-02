@@ -8,6 +8,7 @@ import type {ConfigSpanRecorder} from '../../app/config/config-spans';
 import type {KeybindingsReadOutcome, KeybindingsWriteOutcome} from '../../app/config/keybindings-ports';
 import type {KeybindingsFileSystem} from '../../app/config/keybindings-store';
 import {createFileKeybindingsStore} from '../../app/config/keybindings-store';
+import {requiredAt} from '../testUtils/required-at';
 import {
   cleanupWorkspaces,
   createWorkspace,
@@ -224,7 +225,7 @@ describe('atomic keybindings file store', () => {
       const next = linkPaths[index + 1] ?? path.join(workspace, 'missing-target.json5');
       fs.symlinkSync(path.relative(workspace, next), linkPath);
     }
-    const store = createFileKeybindingsStore({filePath: linkPaths[0]});
+    const store = createFileKeybindingsStore({filePath: requiredAt(linkPaths, 0)});
 
     expectRefusedWrite({linkPaths, store, workspace});
 

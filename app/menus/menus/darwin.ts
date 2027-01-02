@@ -4,6 +4,7 @@ import {app} from 'electron';
 import type {BrowserWindow, MenuItemConstructorOptions} from 'electron';
 import type {CommandId} from '@shared/types/commands';
 import {asCommandId} from '../../utils/shared-ids';
+import {optionalAccelerator} from './utils';
 
 const darwinMenu = (
   commandKeys: Record<string, string>,
@@ -24,7 +25,7 @@ const darwinMenu = (
       },
       {
         label: 'Preferences...',
-        accelerator: commandKeys['window:preferences'],
+        ...optionalAccelerator(commandKeys['window:preferences']),
         click() {
           execCommand(asCommandId('window:preferences'));
         }

@@ -3,7 +3,6 @@
   "compilerOptions": {
     "composite": false,
     "noEmit": true,
-    "noUncheckedIndexedAccess": false,
     "paths": {
       "native-process-working-directory": ["./typings/native-process-working-directory.d.ts"],
       "@shared/*": ["./shared/src/*"],

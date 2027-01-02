@@ -153,15 +153,14 @@ CI on `bun run build:shared`.
 The local `make typecheck` gate runs `tsconfig.typecheck.json`. The separate
 `make lint` gate runs the linters. The typecheck project includes `app/`,
 `lib/`, `cli/`, `typings/`, `shared/src/`, and — since this record was written —
-`test/`, and relaxes `tsconfig.base.json` with
-`noUncheckedIndexedAccess: false`. It inherits `strict`, `noImplicitOverride`,
-`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`,
-`verbatimModuleSyntax`, and `useUnknownInCatchVariables` from the base. The
-`shared/`, `frontend/` and `backend/` builds use the strict base. The separate
-`app/tsconfig.build.json` extends that base but disables
-`exactOptionalPropertyTypes` and several other checks, including
-`noImplicitAny` and `noImplicitOverride`. CI exercises those builds and the
-`build/esbuild/` bundle separately from the local typecheck.
+`test/`. It inherits `noUncheckedIndexedAccess`, `strict`,
+`noImplicitOverride`, `noPropertyAccessFromIndexSignature`,
+`exactOptionalPropertyTypes`, `verbatimModuleSyntax`, and
+`useUnknownInCatchVariables` from the base. The `shared/`, `frontend/` and
+`backend/` builds use the strict base. The separate `app/tsconfig.build.json`
+extends that base but disables `exactOptionalPropertyTypes` and several other
+checks, including `noImplicitAny` and `noImplicitOverride`. CI exercises those
+builds and the `build/esbuild/` bundle separately from the local typecheck.
 
 `test/` joined the project after the first pass over the tree. It had been
 compiled by nothing: the production projects exclude it, and the unit runner
@@ -351,10 +350,6 @@ was evidence about the lane, not about the app.
   change to `shared/`, `frontend/`, `backend/`, or the app build config must
   also run `bun run build:packages` and
   `bunx tsgo --project app/tsconfig.build.json` before it is pushed.
-- The `test/` tree is checked under the typecheck project's relaxed flags, not
-  the strict base. A double that satisfies the gate can still be narrower than
-  a strict consumer would demand, so the production contract remains the
-  reference when writing one.
 - Mirrored app-local modules are a deliberate duplication. Each one is pinned
   by a parity test, and a change to a shared implementation must carry the
   mirror and its parity test in the same commit.

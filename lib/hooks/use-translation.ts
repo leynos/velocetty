@@ -75,7 +75,7 @@ const asKnownLocale = (locale: string): keyof TranslationDictionaries | undefine
 
 const getTranslationDictionary = (locale: string): TranslationDictionary => {
   const normalizedLocale = locale.toLowerCase();
-  const language = normalizedLocale.split('-')[0];
+  const language = normalizedLocale.split('-', 1).join('');
 
   const localeKey = asKnownLocale(normalizedLocale);
   const languageKey = asKnownLocale(language);

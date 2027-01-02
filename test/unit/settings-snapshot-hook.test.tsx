@@ -154,7 +154,8 @@ const runScenario = async (scenario: Scenario): Promise<() => SettingsSnapshotSt
   expect(recording.loads).toHaveLength(scenario.loads);
   for (const action of scenario.actions) {
     await settle(() => {
-      const pending = recording.loads[action.load];
+      const pending = recording.loads.at(action.load);
+      if (!pending) throw new Error(`Missing pending load ${action.load}`);
       if (action.fail === undefined) {
         pending.resolve(snapshotOf(action.revision ?? 1, {fontSize: action.fontSize ?? 12}));
       } else {

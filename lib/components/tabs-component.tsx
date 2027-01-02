@@ -23,6 +23,8 @@ const {
 
 const isMac = /Mac/.test(navigator.userAgent);
 
+const singleTabTitle = (tabs: TabsProps['tabs']): string | undefined => tabs.at(0)?.title;
+
 type TabItemProps = {
   tab: TabsProps['tabs'][number];
   index: number;
@@ -92,7 +94,7 @@ export const createTabsComponent = ({
         ref={ref}
       >
         {props.customChildrenBefore}
-        {tabs.length === 1 && isMac ? <div className={tabsTitleClass}>{tabs[0].title}</div> : null}
+        {tabs.length === 1 && isMac ? <div className={tabsTitleClass}>{singleTabTitle(tabs)}</div> : null}
         {tabs.length > 1 ? (
           <>
             <ul

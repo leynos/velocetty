@@ -1,3 +1,8 @@
+/**
+ * @file Normalize configured and decorated keymaps into shortcut lists.
+ * Configuration loading and plug-in decoration call mapKeys to expand
+ * numbered commands such as `tab:jump:prefix` and replace legacy `cmd` keys.
+ */
 const generatePrefixedCommand = (command: string, shortcuts: string[]) => {
   const result: Record<string, string[]> = {};
   const baseCmd = command.replace(/:prefix$/, '');
@@ -13,13 +18,12 @@ const generatePrefixedCommand = (command: string, shortcuts: string[]) => {
 
 const mapKeys = (config: Record<string, string[] | string>) => {
   const keymap: Record<string, string[]> = {};
-  for (const command of Object.keys(config)) {
+  for (const [command, shortcutConfig] of Object.entries(config)) {
     if (!command) {
       continue;
     }
     // We can have different keys for a same command.
-    const _shortcuts = config[command];
-    const shortcuts = Array.isArray(_shortcuts) ? _shortcuts : [_shortcuts];
+    const shortcuts = Array.isArray(shortcutConfig) ? shortcutConfig : [shortcutConfig];
     const fixedShortcuts: string[] = [];
     shortcuts.forEach((shortcut) => {
       let newShortcut = shortcut;

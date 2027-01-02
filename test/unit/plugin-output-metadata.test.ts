@@ -1,5 +1,6 @@
 /** @file Real writer acknowledgement, backpressure and restore behaviour across plugin transforms. */
 import {expect, test} from 'bun:test';
+import {requiredAt} from '../testUtils/required-at';
 import type {Middleware} from 'redux';
 import {readPluginOutputEnvelope} from '../../lib/store/plugin-output-envelope';
 import {TerminalOutput} from '../../lib/utils/terminal-output';
@@ -96,18 +97,18 @@ test('a delayed rebuilt burst blocks later source groups until every earlier wri
   const second = f.source('second');
   f.store.dispatch(second.action);
   f.hideAndRestore(second.offset);
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([]);
   await Promise.resolve();
   delayed();
   expect(f.writes.map((write) => write.data)).toEqual(['later batch', 'delayed prefix', 'delayed end']);
-  f.writes[1].parsed();
+  requiredAt(f.writes, 1).parsed();
   f.flush();
   f.paint();
   expect(f.acknowledgements).toEqual([]);
   expect(f.element.style.opacity).toBe('0');
-  f.writes[2].parsed();
+  requiredAt(f.writes, 2).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([second.offset]);
   f.paint();
@@ -129,14 +130,14 @@ test('nested and returned-action synthetic dispatches never acquire source bytes
   expect(readPluginOutputEnvelope(returned)).toBeUndefined();
   expect(f.sourceOffsets).toEqual([undefined, source.offset]);
   expect(f.writes.map((write) => write.data)).toEqual(['synthetic', 'rebuilt source']);
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([]);
-  f.writes[1].parsed();
+  requiredAt(f.writes, 1).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([source.offset]);
   f.store.dispatch({...returned, data: 'synthetic'});
-  f.writes[2].parsed();
+  requiredAt(f.writes, 2).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([source.offset]);
   f.close();
@@ -152,7 +153,7 @@ test('mutating a source action cannot change its captured session or byte offset
   const f = fixture(mutateMetadata);
   const source = f.source('é😀');
   f.store.dispatch(source.action);
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([6]);
   f.close();
@@ -209,7 +210,7 @@ test('wrong-session next writes cannot carry the source offset or allocate a han
   expect(f.sourceOffsets).toEqual([undefined, source.offset]);
   expect(f.outputs.lookup('other')).toBeUndefined();
   expect(f.writes.map((write) => write.data)).toEqual(['right pane']);
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([source.offset]);
   f.close();
@@ -242,10 +243,10 @@ test('frozen returned actions cannot retain a reusable group on synthetic redisp
   expect(readPluginOutputEnvelope(returned)).toBeUndefined();
   f.store.dispatch(returned);
   expect(f.sourceOffsets).toEqual([6, undefined]);
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([6]);
-  f.writes[1].parsed();
+  requiredAt(f.writes, 1).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([6]);
   f.close();
@@ -257,10 +258,10 @@ test('grouped startup writes retain parser completion while waiting for attachme
   f.store.dispatch(source.action);
   expect(f.writes).toEqual([]);
   f.attach();
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([]);
-  f.writes[1].parsed();
+  requiredAt(f.writes, 1).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([source.offset]);
   f.close();
@@ -279,7 +280,7 @@ for (const attach of [false, true]) {
     f.flush();
     expect(f.acknowledgements).toEqual([]);
     expect(f.pauses).toEqual([true]);
-    f.writes[0].parsed();
+    requiredAt(f.writes, 0).parsed();
     f.flush();
     expect(f.acknowledgements).toEqual([600_000]);
     expect(f.pauses).toEqual([true, false]);
@@ -298,7 +299,7 @@ test('a deferred plugin forward retains explicit envelope ownership until the la
   const f = fixture(plugin);
   const {action, offset} = f.source('rest');
   const pending = f.store.dispatch(action);
-  f.writes[0].parsed();
+  requiredAt(f.writes, 0).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([]);
   release.resolve();
@@ -306,7 +307,7 @@ test('a deferred plugin forward retains explicit envelope ownership until the la
   f.flush();
   expect(f.acknowledgements).toEqual([]);
   expect(f.sourceOffsets).toEqual([offset, offset]);
-  f.writes[1].parsed();
+  requiredAt(f.writes, 1).parsed();
   f.flush();
   expect(f.acknowledgements).toEqual([offset]);
   f.close();

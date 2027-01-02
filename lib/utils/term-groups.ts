@@ -22,3 +22,8 @@ export default function findBySession(termGroupState: ITermState, sessionUid: st
     .map((uid) => getTermGroup(termGroups, uid))
     .find((group) => group.sessionUid === sessionUid);
 }
+
+/** Example: a closed group or inherited key yields no session to activate. */
+export function activeSessionForGroup(sessions: Readonly<Record<string, string>>, uid: string): string | undefined {
+  return Object.hasOwn(sessions, uid) ? sessions[uid] : undefined;
+}

@@ -1,7 +1,7 @@
 /** @file Provides the shell/file menu template for tab and pane actions. */
 import type {MenuItemConstructorOptions} from 'electron';
 
-import {makeMenuCommandExecutor, type MenuCommandRunner} from './utils';
+import {makeMenuCommandExecutor, optionalAccelerator, type MenuCommandRunner} from './utils';
 import {asCommandId} from '../../utils/shared-ids';
 
 type ShellMenuTemplate = MenuItemConstructorOptions & {submenu: MenuItemConstructorOptions[]};
@@ -19,14 +19,14 @@ const shellMenu = (
     submenu: [
       {
         label: 'New Tab',
-        accelerator: commandKeys['tab:new'],
+        ...optionalAccelerator(commandKeys['tab:new']),
         click(_item, focusedWindow) {
           execWithBrowserWindow(asCommandId('tab:new'), focusedWindow);
         }
       },
       {
         label: 'New Window',
-        accelerator: commandKeys['window:new'],
+        ...optionalAccelerator(commandKeys['window:new']),
         click(_item, focusedWindow) {
           execWithBrowserWindow(asCommandId('window:new'), focusedWindow);
         }
@@ -36,14 +36,14 @@ const shellMenu = (
       },
       {
         label: 'Split Down',
-        accelerator: commandKeys['pane:splitDown'],
+        ...optionalAccelerator(commandKeys['pane:splitDown']),
         click(_item, focusedWindow) {
           execWithBrowserWindow(asCommandId('pane:splitDown'), focusedWindow);
         }
       },
       {
         label: 'Split Right',
-        accelerator: commandKeys['pane:splitRight'],
+        ...optionalAccelerator(commandKeys['pane:splitRight']),
         click(_item, focusedWindow) {
           execWithBrowserWindow(asCommandId('pane:splitRight'), focusedWindow);
         }
@@ -57,14 +57,14 @@ const shellMenu = (
           submenu: [
             {
               label: 'New Tab',
-              accelerator: commandKeys[`tab:new:${profile}`],
+              ...optionalAccelerator(commandKeys[`tab:new:${profile}`]),
               click(_item, focusedWindow) {
                 execWithBrowserWindow(asCommandId(`tab:new:${profile}`), focusedWindow);
               }
             },
             {
               label: 'New Window',
-              accelerator: commandKeys[`window:new:${profile}`],
+              ...optionalAccelerator(commandKeys[`window:new:${profile}`]),
               click(_item, focusedWindow) {
                 execWithBrowserWindow(asCommandId(`window:new:${profile}`), focusedWindow);
               }
@@ -74,14 +74,14 @@ const shellMenu = (
             },
             {
               label: 'Split Down',
-              accelerator: commandKeys[`pane:splitDown:${profile}`],
+              ...optionalAccelerator(commandKeys[`pane:splitDown:${profile}`]),
               click(_item, focusedWindow) {
                 execWithBrowserWindow(asCommandId(`pane:splitDown:${profile}`), focusedWindow);
               }
             },
             {
               label: 'Split Right',
-              accelerator: commandKeys[`pane:splitRight:${profile}`],
+              ...optionalAccelerator(commandKeys[`pane:splitRight:${profile}`]),
               click(_item, focusedWindow) {
                 execWithBrowserWindow(asCommandId(`pane:splitRight:${profile}`), focusedWindow);
               }
@@ -94,7 +94,7 @@ const shellMenu = (
       },
       {
         label: 'Close',
-        accelerator: commandKeys['pane:close'],
+        ...optionalAccelerator(commandKeys['pane:close']),
         click(_item, focusedWindow) {
           execWithBrowserWindow(asCommandId('pane:close'), focusedWindow);
         }
@@ -102,7 +102,7 @@ const shellMenu = (
       {
         label: isMac ? 'Close Window' : 'Quit',
         role: 'close',
-        accelerator: commandKeys['window:close']
+        ...optionalAccelerator(commandKeys['window:close'])
       }
     ]
   };

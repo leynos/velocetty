@@ -53,8 +53,9 @@ const createFakeTimerSeam = () => {
 
   const advanceTimersByTime = (ms: number) => {
     const target = now + ms;
-    while (scheduled.length > 0 && scheduled[0].runAt <= target) {
-      const [nextTimer] = scheduled;
+    while (scheduled.length > 0) {
+      const nextTimer = scheduled.at(0);
+      if (!nextTimer || nextTimer.runAt > target) break;
       scheduled.shift();
       now = nextTimer.runAt;
       nextTimer.callback();

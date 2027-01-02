@@ -99,15 +99,15 @@ export const findMatchingClosingBrace = (raw: string, cursor: IndexCursor): numb
   let state = createInitialParsingState();
 
   for (let index = cursor.index; index < raw.length; index += 1) {
-    const current = raw[index];
-    const next = raw[index + 1];
+    const current = raw.charAt(index);
+    const next = raw.at(index + 1);
 
     if (state.inLineComment) {
       state = processLineComment(state, current);
       continue;
     }
     if (state.inBlockComment) {
-      const appliedBlockCommentResult = applyBlockCommentResult(processBlockComment(state, current, next), {
+      const appliedBlockCommentResult = applyBlockCommentResult(processBlockComment(state, current, next ?? ''), {
         index
       });
       state = appliedBlockCommentResult.state;
@@ -119,7 +119,7 @@ export const findMatchingClosingBrace = (raw: string, cursor: IndexCursor): numb
       continue;
     }
 
-    const appliedDelimiterResult = applyDelimiterResult(processDelimitersAndComments(state, current, next), {
+    const appliedDelimiterResult = applyDelimiterResult(processDelimitersAndComments(state, current, next ?? ''), {
       index
     });
     state = appliedDelimiterResult.state;
@@ -275,8 +275,8 @@ export const findPropertyValueEnd = (raw: string, range: ParseRange): number => 
   };
 
   for (let index = range.startIndex; index < range.limitIndex; index += 1) {
-    const current = raw[index];
-    const next = raw[index + 1];
+    const current = raw.charAt(index);
+    const next = raw.at(index + 1);
 
     const step = advanceActiveLexicalState({context, current, next, index});
     if (step.advanced) {

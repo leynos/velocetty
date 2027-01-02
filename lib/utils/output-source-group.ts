@@ -115,7 +115,10 @@ export class OutputSourceQueue {
     if (this.closed) return;
     let completion: SourceCompletion | undefined;
     while (this.groups[this.head]?.ready) {
-      completion = this.groups[this.head++].commit();
+      const group = this.groups.at(this.head);
+      if (!group) break;
+      this.head += 1;
+      completion = group.commit();
     }
     if (this.shouldCompact) {
       this.groups = this.groups.slice(this.head);

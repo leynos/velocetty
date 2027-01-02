@@ -52,10 +52,12 @@ type ConfigDiagnosticJob = {
 const valueAtPath = (root: JsonValue, segments: ConfigPath): JsonValue | undefined => {
   let current = root;
   for (const segment of segments) {
-    if (!isJsonObject(current) || !Object.hasOwn(current, segment)) {
+    if (!isJsonObject(current)) {
       return undefined;
     }
-    current = current[segment];
+    const child = Object.entries(current).find(([key]) => key === segment)?.[1];
+    if (child === undefined) return undefined;
+    current = child;
   }
   return current;
 };

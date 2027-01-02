@@ -23,6 +23,7 @@ import type {RmOptions} from 'node:fs';
 import path from 'node:path';
 
 import {copyNodeModules} from '../../bin/copy-node-modules.mjs';
+import {requiredAt} from '../testUtils/required-at';
 
 test('skips when the packaged source tree is missing but stale app output already exists', () => {
   const baseDir = '/workspace';
@@ -161,8 +162,7 @@ test('copies with Node-supported cpSync options', () => {
     }
   ]);
   expect(cpSyncCalls).toHaveLength(1);
-  const copyCall = cpSyncCalls[0];
-  expect(copyCall).toBeDefined();
+  const copyCall = requiredAt(cpSyncCalls, 0);
   expect(copyCall.sourceDir).toBe(sourceDir);
   expect(copyCall.destinationDir).toBe(destinationDir);
   expect(copyCall.options).toMatchObject({

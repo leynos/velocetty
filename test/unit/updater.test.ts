@@ -1,5 +1,6 @@
 /** @file Verifies updater wiring across event, timer, and config branches. */
 import {expect, test} from 'bun:test';
+import {requiredAt} from '../testUtils/required-at';
 import type {JsonObject} from '@shared/types/json';
 import type {configOptions} from '@shared/types/config';
 import type {UpdaterWindow} from '../../app/updater';
@@ -266,19 +267,18 @@ test.serial('updater wires lifecycle handlers, timers, and channel updates', asy
 
     expect(timeoutCallbacks).toHaveLength(1);
     expect(intervalCallbacks).toHaveLength(1);
-    timeoutCallbacks[0]();
-    intervalCallbacks[0]();
+    requiredAt(timeoutCallbacks, 0)();
+    requiredAt(intervalCallbacks, 0)();
     await settle();
     expect(getCheckForUpdatesCalls()).toBe(2);
 
     rpcStub.triggerOnce('quit and install');
     expect(getQuitAndInstallCalls()).toBe(1);
 
-    // The updater registers exactly one config listener; the length assertion
-    // states that, and the destructure below then reads it without a guard the
-    // compiler would already call dead.
+    // The updater registers exactly one config listener; the checked read
+    // reports a fixture failure if the listener is missing.
     expect(configSubscribers).toHaveLength(1);
-    const [configSubscriber] = configSubscribers;
+    const configSubscriber = requiredAt(configSubscribers, 0);
 
     configState.updateChannel = 'canary';
     await configSubscriber();
@@ -328,8 +328,8 @@ test.serial('updater honours disableAutoUpdates and handles updater error events
     expect(timeoutCallbacks).toHaveLength(1);
     expect(intervalCallbacks).toHaveLength(1);
 
-    timeoutCallbacks[0]();
-    intervalCallbacks[0]();
+    requiredAt(timeoutCallbacks, 0)();
+    requiredAt(intervalCallbacks, 0)();
     await settle();
 
     expect(getCheckForUpdatesCalls()).toBe(0);
@@ -343,8 +343,8 @@ test.serial('updater honours disableAutoUpdates and handles updater error events
     const error = new Error('simulated updater error');
     errorHandler(error);
     expect(errorCalls).toHaveLength(1);
-    expect(String(errorCalls[0][0])).toContain('Error fetching updates');
-    expect(String(errorCalls[0][1])).toContain('simulated updater error');
+    expect(String(errorCalls[0]?.[0])).toContain('Error fetching updates');
+    expect(String(errorCalls[0]?.[1])).toContain('simulated updater error');
   } finally {
     restoreNodeEnv(originalNodeEnv);
   }
