@@ -35,15 +35,15 @@ const pathTo = (key: string) => [CONFIG, propertyKey(key)];
 
 const setIn = (root: JsonValue, key: string, value: JsonValue): JsonValue => {
   const existing = isJsonObject(root) ? root : {};
-  const config = isJsonObject(existing.config) ? existing.config : {};
+  const config = isJsonObject(existing['config']) ? existing['config'] : {};
   return {...existing, config: {...config, [key]: value}};
 };
 
 const deleteIn = (root: JsonValue, key: string): JsonValue => {
-  if (!isJsonObject(root) || !isJsonObject(root.config)) {
+  if (!isJsonObject(root) || !isJsonObject(root['config'])) {
     return root;
   }
-  const config = {...root.config};
+  const config = {...root['config']};
   delete config[key];
   return {...root, config};
 };
@@ -121,7 +121,8 @@ const hasLoneLf = (text: string): boolean =>
     .slice(0, -1)
     .some((lineBefore) => !lineBefore.endsWith('\r'));
 
-const configOf = (root: JsonValue): JsonObject => (isJsonObject(root) && isJsonObject(root.config) ? root.config : {});
+const configOf = (root: JsonValue): JsonObject =>
+  isJsonObject(root) && isJsonObject(root['config']) ? root['config'] : {};
 
 const editedDoc = (result: DocumentEditResult): string => {
   if (result.kind !== 'edited') {
@@ -182,7 +183,7 @@ describe('JSON5 document edit properties', () => {
         runs += 1;
         // SAFETY: the generated document is a JSON object tree.
         const before = JSON5.parse(text) as JsonValue;
-        const existed = isJsonObject(before) && isJsonObject(before.config) && Object.hasOwn(before.config, key);
+        const existed = isJsonObject(before) && isJsonObject(before['config']) && Object.hasOwn(before['config'], key);
         const after = editedDoc(setPropertyAtPath(json5Document(text), pathTo(key), nextValue));
         expect(JSON5.parse(after)).toEqual(setIn(before, key, nextValue));
         if (existed) {

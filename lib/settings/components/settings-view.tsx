@@ -21,6 +21,27 @@ import * as styles from './settings-view.module.css';
 import type {SettingsCategorySelection} from '../tab-contracts';
 import type {SettingCategoryId} from '../panel-model';
 
+const {
+  banner: bannerClass,
+  categories: categoriesClass,
+  categoryButton: categoryButtonClass,
+  categoryCount: categoryCountClass,
+  categoryList: categoryListClass,
+  empty: emptyClass,
+  header: headerClass,
+  openFile: openFileClass,
+  results: resultsClass,
+  row: rowClass,
+  rows: rowsClass,
+  search: searchClass,
+  searchRow: searchRowClass,
+  section: sectionClass,
+  sectionTitle: sectionTitleClass,
+  settings: settingsClass,
+  status: statusClass,
+  title: titleClass
+} = styles;
+
 /** One group of rows under a category heading. */
 export type SettingsSection = {
   readonly category: SettingCategoryId;
@@ -88,58 +109,58 @@ export const SettingsView = (props: SettingsViewProps): ReactElement => {
   }, [props.isActive]);
 
   return (
-    <section className={styles.settings} aria-label={strings.title}>
-      <header className={styles.header}>
-        <h1 className={styles.title}>{strings.title}</h1>
-        <button type="button" className={styles.openFile} onClick={props.onOpenConfigFile}>
+    <section className={settingsClass} aria-label={strings.title}>
+      <header className={headerClass}>
+        <h1 className={titleClass}>{strings.title}</h1>
+        <button type="button" className={openFileClass} onClick={props.onOpenConfigFile}>
           {strings.openConfigFile}
         </button>
       </header>
 
       {props.banner !== null && (
-        <p className={styles.banner} role="note">
+        <p className={bannerClass} role="note">
           {props.banner}
         </p>
       )}
 
-      <div className={styles.searchRow}>
+      <div className={searchRowClass}>
         <input
           ref={searchRef}
           type="search"
           aria-label={strings.search}
           aria-describedby="settings-result-count"
-          className={styles.search}
+          className={searchClass}
           placeholder={strings.searchPlaceholder}
           value={props.query}
           onChange={(event) => props.onQueryChange(event.target.value)}
         />
       </div>
 
-      <nav className={styles.categories} aria-label={strings.categories}>
-        <ul className={styles.categoryList}>
+      <nav className={categoriesClass} aria-label={strings.categories}>
+        <ul className={categoryListClass}>
           {props.categories.map((category) => (
             <li key={category.id}>
               <button
                 type="button"
-                className={styles.categoryButton}
+                className={categoryButtonClass}
                 aria-current={categoryIsCurrent(category, props.selectedCategory)}
                 onClick={() => props.onCategorySelect(category.id)}
               >
                 {category.label}
-                <span className={styles.categoryCount}>{category.count}</span>
+                <span className={categoryCountClass}>{category.count}</span>
               </button>
             </li>
           ))}
         </ul>
       </nav>
 
-      <output id="settings-result-count" className={styles.status} aria-live="polite">
+      <output id="settings-result-count" className={statusClass} aria-live="polite">
         {props.statusMessage}
       </output>
 
-      <section className={styles.results} aria-label={strings.results}>
+      <section className={resultsClass} aria-label={strings.results}>
         {props.resultCount === 0 ? (
-          <div className={styles.empty}>
+          <div className={emptyClass}>
             <p>{strings.noResults}</p>
             <button type="button" onClick={props.onClearFilters}>
               {strings.clearFilters}
@@ -147,11 +168,11 @@ export const SettingsView = (props: SettingsViewProps): ReactElement => {
           </div>
         ) : (
           props.sections.map((section) => (
-            <section key={section.category} className={styles.section} aria-label={section.label}>
-              <h2 className={styles.sectionTitle}>{section.label}</h2>
-              <ul className={styles.rows}>
+            <section key={section.category} className={sectionClass} aria-label={section.label}>
+              <h2 className={sectionTitleClass}>{section.label}</h2>
+              <ul className={rowsClass}>
                 {section.rows.map((row) => (
-                  <li key={row.id} className={styles.row}>
+                  <li key={row.id} className={rowClass}>
                     <SettingRow {...row} />
                   </li>
                 ))}

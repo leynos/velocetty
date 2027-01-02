@@ -47,14 +47,14 @@ async function importFreshCommandRegistryModule(): Promise<CommandRegistryModule
 }
 
 const setObjectSchemaPropertyType = (schema: JsonObject | undefined, property: string, value: string) => {
-  if (!schema || !isJsonObject(schema.properties)) {
+  if (!schema || !isJsonObject(schema['properties'])) {
     throw new Error(`Expected an object schema with properties before mutating ${property}.`);
   }
-  const propertySchema = schema.properties[property];
-  if (!isJsonObject(propertySchema) || !isString(propertySchema.type)) {
+  const propertySchema = schema['properties'][property];
+  if (!isJsonObject(propertySchema) || !isString(propertySchema['type'])) {
     throw new Error(`Expected ${property} to have a string schema type.`);
   }
-  propertySchema.type = value;
+  propertySchema['type'] = value;
 };
 
 /**

@@ -73,8 +73,8 @@ test('generated config schemas enforce webGLRendererMaxContexts as integer >= 1'
     expect(contextCaps.length).toBe(2);
 
     for (const contextCap of contextCaps) {
-      expect(contextCap.type).toBe('integer');
-      expect(contextCap.minimum).toBe(1);
+      expect(contextCap['type']).toBe('integer');
+      expect(contextCap['minimum']).toBe(1);
     }
   }
 });

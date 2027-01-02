@@ -8,6 +8,8 @@ import {decorate} from '../utils/plugins';
 import Notification_ from './notification';
 import * as styles from './notifications.module.css';
 
+const {notificationsView: notificationsViewClass} = styles;
+
 const Notification = decorate(Notification_, 'Notification');
 
 const Notifications = forwardRef(function Notifications(
@@ -15,7 +17,7 @@ const Notifications = forwardRef(function Notifications(
   ref: React.ForwardedRef<HTMLDivElement>
 ) {
   return (
-    <div className={styles.notificationsView} ref={ref}>
+    <div className={notificationsViewClass} ref={ref}>
       {props.customChildrenBefore}
       {props.fontShowing && (
         <Notification

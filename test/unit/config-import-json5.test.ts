@@ -46,7 +46,7 @@ const runDiagnosticFallbackTest = async (options: DiagnosticFallbackTestOptions)
     expect(notificationMessage).toContain('Suggested fix:');
 
     const expectedFallbackConfig = ensureObject(JSON5.parse(sharedDefaultConfigFixture));
-    expectedFallbackConfig.keymaps = {};
+    expectedFallbackConfig['keymaps'] = {};
     expect(harness.initMock.mock.calls[0]?.[0]).toEqual(expectedFallbackConfig);
   } finally {
     harness.cleanup();
@@ -143,20 +143,20 @@ test('imports user config with JSON5 comments and trailing commas', async () => 
     expect(importedConfig.report).toEqual({config: 'applied', keybindings: 'applied'});
 
     const calledUserCfg = ensureObject(harness.initMock.mock.calls[0]?.[0]);
-    const userConfigSection = ensureObject(calledUserCfg.config);
-    const userProfiles = userConfigSection.profiles;
+    const userConfigSection = ensureObject(calledUserCfg['config']);
+    const userProfiles = userConfigSection['profiles'];
     if (!Array.isArray(userProfiles)) {
       throw new TypeError('Expected user profiles to be an array.');
     }
     const firstUserProfile = ensureObject(userProfiles[0]);
-    const firstUserProfileConfig = ensureObject(firstUserProfile.config);
-    expect(firstUserProfileConfig.fontSize).toBe(17);
-    expect(calledUserCfg.plugins).toEqual(['plugin-alpha']);
-    expect(calledUserCfg.localPlugins).toEqual(['plugin-local']);
-    expect(calledUserCfg.keymaps).toEqual({'window:close': 'ctrl+w'});
+    const firstUserProfileConfig = ensureObject(firstUserProfile['config']);
+    expect(firstUserProfileConfig['fontSize']).toBe(17);
+    expect(calledUserCfg['plugins']).toEqual(['plugin-alpha']);
+    expect(calledUserCfg['localPlugins']).toEqual(['plugin-local']);
+    expect(calledUserCfg['keymaps']).toEqual({'window:close': 'ctrl+w'});
 
     const calledDefaultCfg = ensureObject(harness.initMock.mock.calls[0]?.[1]);
-    expect(calledDefaultCfg.keymaps).toEqual({'window:new': ['ctrl+n']});
+    expect(calledDefaultCfg['keymaps']).toEqual({'window:new': ['ctrl+n']});
     expect(existsSync(path.join(harness.mockPaths.cfgDir, harness.mockPaths.schemaFile))).toBe(true);
     expect(existsSync(harness.mockPaths.keybindingsPath)).toBe(true);
     expect(existsSync(harness.mockPaths.plugs.base)).toBe(true);

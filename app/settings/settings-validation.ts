@@ -32,7 +32,7 @@ export const parseDiagnostics = (error: unknown): readonly configValidationDiagn
 type RawFieldCheck = (parsed: JsonObject) => configValidationDiagnostic | null;
 
 const configFieldProblem: RawFieldCheck = (parsed) =>
-  Object.hasOwn(parsed, 'config') && !isJsonObject(parsed.config)
+  Object.hasOwn(parsed, 'config') && !isJsonObject(parsed['config'])
     ? diagnostic('/config', 'Expected `config` to be an object.', 'Set `config` to an object value.')
     : null;
 
@@ -48,7 +48,7 @@ const stringArrayProblem =
       : null;
 
 const keymapFieldProblem: RawFieldCheck = (parsed) =>
-  Object.hasOwn(parsed, 'keymaps') && !isKeymapConfig(parsed.keymaps)
+  Object.hasOwn(parsed, 'keymaps') && !isKeymapConfig(parsed['keymaps'])
     ? diagnostic(
         '/keymaps',
         'Expected `keymaps` values to be strings or string arrays when present.',
@@ -82,8 +82,8 @@ export const topLevelDiagnostics = (parsed: JsonValue): readonly configValidatio
 /** The complete diagnostic list, including every `config` schema issue. */
 export const diagnosticsOf = (parsed: JsonValue): readonly configValidationDiagnostic[] => {
   const problems = [...topLevelDiagnostics(parsed)];
-  if (isJsonObject(parsed) && isJsonObject(parsed.config)) {
-    problems.push(...validateConfigOptions(parsed.config));
+  if (isJsonObject(parsed) && isJsonObject(parsed['config'])) {
+    problems.push(...validateConfigOptions(parsed['config']));
   }
   return problems;
 };

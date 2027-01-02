@@ -97,13 +97,13 @@ const configOptionsSections = (): JsonValue[] => {
   // Clone before stripping `required`: the definitions object is the imported
   // schema module, shared with every other reader of it.
   const definition: JsonObject = structuredClone(resolveConfigOptionsDefinition());
-  const allOf = definition.allOf;
+  const allOf = definition['allOf'];
   const sections = Array.isArray(allOf) ? allOf : [definition];
   for (const section of sections) {
     // SAFETY: every generated definition section is a JSON object; only the
     // object form carries the `required` keyword this drops.
     if (isJsonObject(section)) {
-      delete section.required;
+      delete section['required'];
     }
   }
   return sections;
@@ -249,8 +249,8 @@ export const validateRawConfig = (value: unknown): ParseResult<JsonObject> => {
     return {success: false, error: fieldError};
   }
 
-  if (Object.hasOwn(value, 'config') && !configOptionsValidator(value.config)) {
-    return {success: false, error: describeConfigOptionsIssue(value.config)};
+  if (Object.hasOwn(value, 'config') && !configOptionsValidator(value['config'])) {
+    return {success: false, error: describeConfigOptionsIssue(value['config'])};
   }
 
   return {success: true, data: value};
@@ -270,9 +270,9 @@ const hasDiagnostic = (error: Error): error is DiagnosticError => {
     error instanceof Error &&
     'diagnostic' in error &&
     isJsonObject(error.diagnostic) &&
-    isString(error.diagnostic.path) &&
-    isString(error.diagnostic.message) &&
-    isString(error.diagnostic.suggestedFix)
+    isString(error.diagnostic['path']) &&
+    isString(error.diagnostic['message']) &&
+    isString(error.diagnostic['suggestedFix'])
   );
 };
 

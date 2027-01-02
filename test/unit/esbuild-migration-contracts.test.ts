@@ -2,6 +2,7 @@
 import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 
 import {build as runEsbuildBuild, type BuildOptions} from 'esbuild';
 import {expect, setDefaultTimeout, test} from 'bun:test';
@@ -56,45 +57,47 @@ const testPluginWithFixture = async (fixtureCode: string, buildOptions: PluginFi
   }
 };
 
-test('translation: CSS Modules are bundled with scoped class names in renderer build', async () => {
+const buildCssFixture = async (source: string) => {
   const rootDir = await createTempDir();
   try {
-    // Verify the renderer build options include CSS Module loader configuration
     const rendererOptions = createRendererBuildOptions('development', rootDir);
     expect(rendererOptions.loader?.['.module.css']).toBe('local-css');
-
-    const cssPath = path.join(rootDir, 'fixture.module.css');
     const entryPoint = path.join(rootDir, 'fixture.tsx');
-    await writeFixtureFile(cssPath, '.searchBox { color: red; }');
-    await writeFixtureFile(
-      entryPoint,
-      [
-        "import React from 'react';",
-        "import styles from './fixture.module.css';",
-        'export const Fixture = () => (',
-        '  <div className={styles.searchBox}>ok</div>',
-        ');'
-      ].join('\n')
-    );
-
-    // Build using the renderer options to ensure real configuration is tested
-    const buildResult = await runEsbuildBuild({
+    await writeFixtureFile(path.join(rootDir, 'fixture.module.css'), '.searchBox { color: red; }');
+    await writeFixtureFile(entryPoint, source);
+    const {outputFiles} = await runEsbuildBuild({
       ...rendererOptions,
       entryPoints: [entryPoint],
-      bundle: true,
-      write: false,
-      outfile: path.join(rootDir, 'bundle.js')
+      write: false
     });
-
-    const bundleOutput = buildResult.outputFiles.find((file) => file.path.endsWith('.js'))?.text ?? '';
-    // CSS Module class map contains the searchBox key with a non-empty scoped value
-    const classMapMatch = bundleOutput.match(/searchBox:\s*"([^"]+)"/);
-    expect(classMapMatch).toBeTruthy();
-    // The scoped class name follows the expected pattern (module prefix + underscore + class name)
-    expect(classMapMatch?.[1]).toMatch(/^fixture_searchBox$/);
+    return {
+      js: outputFiles.find((file) => file.path.endsWith('.js'))?.text ?? '',
+      css: outputFiles.find((file) => file.path.endsWith('.css'))?.text ?? ''
+    };
   } finally {
     await rm(rootDir, {recursive: true, force: true});
   }
+};
+
+test('translation: CSS Modules are bundled with scoped class names in renderer build', async () => {
+  const {js} = await buildCssFixture(`
+    import React from 'react';
+    import styles from './fixture.module.css';
+    export const Fixture = () => <div className={styles.searchBox}>ok</div>;
+  `);
+  expect(js.match(/searchBox:\s*"([^"]+)"/)?.[1]).toBe('fixture_searchBox');
+});
+
+test('translation: a destructured CSS namespace alias matches the emitted selector', async () => {
+  const {js, css} = await buildCssFixture(`
+    import * as styles from './fixture.module.css';
+    const {searchBox: boxClass} = styles;
+    globalThis.className = boxClass;
+  `);
+  const scope = {className: ''};
+  vm.runInNewContext(js, scope);
+  expect(scope.className).toBe('fixture_searchBox');
+  expect(css).toContain(`.${scope.className} {`);
 });
 
 test('packaging: hyper-app and renderer copy flows preserve required files', async () => {

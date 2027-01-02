@@ -86,7 +86,7 @@ const startRenderer = (environment: OutputDiagnosticsEnvironment) => {
     now: () => performance.now(),
     warn: (event) => console.warn('[terminal-output]', event)
   });
-  const outputs = createOutputRegistry({debugEnabled: environment.VELOCETTY_OUTPUT_DEBUG === '1'});
+  const outputs = createOutputRegistry({debugEnabled: environment['VELOCETTY_OUTPUT_DEBUG'] === '1'});
   const outputServices = {
     outputs,
     controller: createOutputVisibilityController({

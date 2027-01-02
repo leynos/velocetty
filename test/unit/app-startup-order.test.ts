@@ -61,7 +61,7 @@ test('the shipped entry point selects a sink but arms no lane instrumentation', 
   expect(shippedSource).not.toContain('e2e-shortcut-probe');
   expect(shippedSource).not.toContain('VELOCETTY_E2E_PRESS_FILE');
   expect(shippedSource).toContain('createMarkerSink');
-  expect(shippedSource).toContain("process.env.RUN_E2E === '1'");
+  expect(shippedSource).toContain("process.env['RUN_E2E'] === '1'");
   expect(shippedSource).toContain('startApplication({markerSink})');
 
   const laneSource = await readSource('app/e2e-entry.mts');

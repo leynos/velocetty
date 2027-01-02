@@ -63,7 +63,7 @@ export const searchCloseUid = (args: unknown): string | undefined => {
   if (!isJsonObject(args)) {
     return undefined;
   }
-  const candidate = args.uid;
+  const candidate = args['uid'];
   return isString(candidate) && candidate.length > 0 ? candidate : undefined;
 };
 

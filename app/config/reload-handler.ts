@@ -100,7 +100,7 @@ const defaultDetectionOptions: ReloadDetectionOptions = {
 
 const SENSITIVE_KEYS = ['env', 'plugins', 'bellSound'] as const;
 
-const isReloadDebugEnabled = () => process.env.DEBUG_CONFIG_RELOAD === '1';
+const isReloadDebugEnabled = () => process.env['DEBUG_CONFIG_RELOAD'] === '1';
 
 /** Returns true when the key is in the sensitive-keys list. */
 const isSensitiveKey = (key?: string): key is (typeof SENSITIVE_KEYS)[number] =>

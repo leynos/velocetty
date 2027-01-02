@@ -7,6 +7,8 @@ import type {ControlDescriptor} from '../../panel-model';
 
 import type {FieldControlProps} from './types';
 
+const {control: controlClass} = styles;
+
 type SelectControlProps = FieldControlProps & {readonly control: Extract<ControlDescriptor, {kind: 'select'}>};
 
 /**
@@ -18,7 +20,7 @@ type SelectControlProps = FieldControlProps & {readonly control: Extract<Control
 export const SelectField = (props: SelectControlProps): ReactElement<ComponentProps<'select'>> => (
   <select
     id={props.controlId}
-    className={styles.control}
+    className={controlClass}
     value={props.draft}
     disabled={props.isDisabled}
     aria-invalid={props.hasErrors}

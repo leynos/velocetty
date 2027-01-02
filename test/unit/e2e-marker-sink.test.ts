@@ -113,8 +113,8 @@ test('a marker sink reads the lane flag per line, not once at construction', () 
 test.serial('a normal start-up emits no marker line', async () => {
   await withConfigDir(async (dir) => {
     await writeFile(path.join(dir, 'config.json5'), '{"window:new": ["ctrl+n"]}\n');
-    const previousRunE2E = process.env.RUN_E2E;
-    delete process.env.RUN_E2E;
+    const previousRunE2E = process.env['RUN_E2E'];
+    delete process.env['RUN_E2E'];
     const harness = await createWatchHarness({configDir: dir});
     // Installed after the harness, because it restores every mock it inherits,
     // which would otherwise drop the spy before start-up runs.

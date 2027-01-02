@@ -13,6 +13,14 @@ import clsx from 'clsx';
 import type {SearchBoxProps} from '../../typings/hyper';
 import * as styles from './searchBox.module.css';
 
+const {
+  searchBox: searchBoxClass,
+  searchButton: searchButtonClass,
+  searchButtonActive: searchButtonActiveClass,
+  searchContainer: searchContainerClass,
+  searchInput: searchInputClass
+} = styles;
+
 type SearchCssProperties = React.CSSProperties & {
   '--search-fg'?: string;
   '--search-selection'?: string;
@@ -59,7 +67,7 @@ const SearchButton = ({
     <button
       type="button"
       onClick={onClick}
-      className={clsx(styles.searchButton, active && styles.searchButtonActive)}
+      className={clsx(searchButtonClass, active && searchButtonActiveClass)}
       style={buttonVars}
       title={title}
       aria-label={ariaLabel ?? title}
@@ -215,13 +223,13 @@ const SearchBox = forwardRef(function SearchBox(props: SearchBoxProps, ref: Reac
 
   return (
     <div
-      className={`flex flex-row justify-between items-center gap-1 ${styles.searchContainer}`}
+      className={`flex flex-row justify-between items-center gap-1 ${searchContainerClass}`}
       ref={ref}
       style={searchVars}
     >
-      <div className={`flex flex-row justify-between items-center gap-1 ${styles.searchBox}`}>
+      <div className={`flex flex-row justify-between items-center gap-1 ${searchBoxClass}`}>
         <input
-          className={styles.searchInput}
+          className={searchInputClass}
           type="text"
           aria-label={searchLabel}
           onChange={updateSearch}

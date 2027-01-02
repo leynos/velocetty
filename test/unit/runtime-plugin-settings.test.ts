@@ -118,8 +118,8 @@ test('ensureRuntimePluginSettingsPersisted writes missing defaults to config.plu
   expect(namespace[GOLDEN_PATH_PLUGIN_ID]).toEqual(goldenPathSettingsDefaults);
 
   const persisted = ensureJsonObject(JSON5.parse(getContent()));
-  const config = ensureJsonObject(persisted.config);
-  const plugins = ensureJsonObject(config.plugins);
+  const config = ensureJsonObject(persisted['config']);
+  const plugins = ensureJsonObject(config['plugins']);
   expect(plugins[GOLDEN_PATH_PLUGIN_ID]).toEqual(goldenPathSettingsDefaults);
 });
 
@@ -197,14 +197,14 @@ test('setRuntimePluginEnabledPersisted updates enabled flag in JSON5 namespace',
     writerRuntime: createTestWriterRuntime()
   });
 
-  expect(updated.enabled).toBe(false);
+  expect(updated['enabled']).toBe(false);
   expect(getWrites()).toHaveLength(1);
 
   const persisted = ensureJsonObject(JSON5.parse(getContent()));
-  const config = ensureJsonObject(persisted.config);
-  const plugins = ensureJsonObject(config.plugins);
+  const config = ensureJsonObject(persisted['config']);
+  const plugins = ensureJsonObject(config['plugins']);
   const pluginSettings = ensureJsonObject(plugins[GOLDEN_PATH_PLUGIN_ID]);
-  expect(pluginSettings.enabled).toBe(false);
+  expect(pluginSettings['enabled']).toBe(false);
 });
 
 test('an out-of-order stored plugin key does not block the enabled write', () => {
@@ -225,12 +225,12 @@ test('an out-of-order stored plugin key does not block the enabled write', () =>
     writerRuntime: createTestWriterRuntime()
   });
 
-  expect(updated.enabled).toBe(false);
+  expect(updated['enabled']).toBe(false);
   expect(getWrites()).toHaveLength(1);
 
   const persisted = ensureJsonObject(JSON5.parse(getContent()));
-  const config = ensureJsonObject(persisted.config);
-  const plugins = ensureJsonObject(config.plugins);
+  const config = ensureJsonObject(persisted['config']);
+  const plugins = ensureJsonObject(config['plugins']);
   const pluginSettings = ensureJsonObject(plugins[GOLDEN_PATH_PLUGIN_ID]);
   expect(pluginSettings).toMatchObject({enabled: false, alpha: 'first'});
 });

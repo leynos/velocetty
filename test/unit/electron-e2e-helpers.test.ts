@@ -346,8 +346,8 @@ test('createIsolatedE2EEnvironment() creates and cleans temp home paths', async 
     throw new Error('Expected isolated E2E environment paths to be defined');
   }
 
-  expect(isolated.env.XDG_CONFIG_HOME).toBe(HOME);
-  expect(isolated.env.USERPROFILE).toBe(HOME);
+  expect(isolated.env['XDG_CONFIG_HOME']).toBe(HOME);
+  expect(isolated.env['USERPROFILE']).toBe(HOME);
 
   await fs.access(HOME);
   await fs.access(APPDATA);

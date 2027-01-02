@@ -20,7 +20,8 @@ export const createSessionEnvironment = (
   ports: SessionEnvironmentPorts
 ): NodeJS.ProcessEnv => {
   const envFromConfig = ports.readProfileEnv(profile);
-  const cleanEnv = ports.sourceEnv.APPIMAGE && ports.sourceEnv.APPDIR ? ports.readShellEnv(shell) : ports.sourceEnv;
+  const cleanEnv =
+    ports.sourceEnv['APPIMAGE'] && ports.sourceEnv['APPDIR'] ? ports.readShellEnv(shell) : ports.sourceEnv;
   const baseEnv: NodeJS.ProcessEnv = {
     ...cleanEnv,
     LANG: `${ports.readLocale().replace(/-/, '_')}.UTF-8`,
@@ -32,16 +33,16 @@ export const createSessionEnvironment = (
   };
 
   // AppImage adds its mount path to PATH. Remove those entries before adding the CLI directory.
-  if (baseEnv.APPIMAGE && baseEnv.APPDIR) {
-    const appDir = baseEnv.APPDIR;
-    baseEnv.PATH = [
+  if (baseEnv['APPIMAGE'] && baseEnv['APPDIR']) {
+    const appDir = baseEnv['APPDIR'];
+    baseEnv['PATH'] = [
       ports.cliDirectory,
-      ...(baseEnv.PATH || '').split(':').filter((value) => !value.startsWith(appDir))
+      ...(baseEnv['PATH'] || '').split(':').filter((value) => !value.startsWith(appDir))
     ].join(':');
   }
   // Electron's default GOOGLE_API_KEY should not be inherited by the shell.
-  if (baseEnv.GOOGLE_API_KEY && ports.sourceEnv.GOOGLE_API_KEY === baseEnv.GOOGLE_API_KEY) {
-    delete baseEnv.GOOGLE_API_KEY;
+  if (baseEnv['GOOGLE_API_KEY'] && ports.sourceEnv['GOOGLE_API_KEY'] === baseEnv['GOOGLE_API_KEY']) {
+    delete baseEnv['GOOGLE_API_KEY'];
   }
   return ports.decorateEnv(baseEnv);
 };

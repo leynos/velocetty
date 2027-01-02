@@ -13,7 +13,7 @@ import {createShortcutProbePorts} from './config/e2e-shortcut-probe-ports.js';
 import {startApplication} from './startup.mjs';
 
 /** Whether this process is the end-to-end lane. */
-const isLaneRunning = (): boolean => process.env.RUN_E2E === '1';
+const isLaneRunning = (): boolean => process.env['RUN_E2E'] === '1';
 
 // Built before start-up runs, because the composition root reports the
 // configuration paths it resolved while it initializes.
@@ -27,7 +27,7 @@ await startApplication({
     startShortcutProbe({
       isLaneRunning: isLaneRunning(),
       marker: markerSink,
-      requestFile: process.env.VELOCETTY_E2E_PRESS_FILE,
+      requestFile: process.env['VELOCETTY_E2E_PRESS_FILE'],
       ports: createShortcutProbePorts()
     });
   }

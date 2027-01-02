@@ -45,6 +45,8 @@ import * as styles from './term.module.css';
 
 import 'xterm/css/xterm.css';
 
+const {termFit: termFitClass, termWrapper: termWrapperClass} = styles;
+
 const {shell} = electron;
 
 type ViewportDimensions = Readonly<{width: number; height: number}>;
@@ -346,7 +348,7 @@ export default class Term extends React.PureComponent<
     // The parent element for the terminal is attached and removed manually so
     // that we can preserve it across mounts and unmounts of the component
     this.termRef = props.term?.element?.parentElement ?? document.createElement('div');
-    this.termRef.className = `${styles.termFit} term_fit term_term`;
+    this.termRef.className = `${termFitClass} term_fit term_term`;
 
     this.termWrapperRef?.append(this.termRef);
 
@@ -1278,11 +1280,11 @@ export default class Term extends React.PureComponent<
   override render() {
     return (
       <div
-        className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
+        className={`${termFitClass} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}
         onMouseUp={this.onMouseUp}
       >
         {this.props.customChildrenBefore}
-        <div ref={this.onTermWrapperRef} className={`${styles.termFit} ${styles.termWrapper} term_fit term_wrapper`} />
+        <div ref={this.onTermWrapperRef} className={`${termFitClass} ${termWrapperClass} term_fit term_wrapper`} />
         {this.props.customChildren}
         {this.props.search ? (
           <TranslatedSearchBox

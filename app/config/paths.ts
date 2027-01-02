@@ -52,7 +52,7 @@ const sameFile = (left: string, right: string): boolean => {
 
 const locations = resolveConfigLocations({
   platform: process.platform,
-  xdgConfigHome: process.env.XDG_CONFIG_HOME,
+  xdgConfigHome: process.env['XDG_CONFIG_HOME'],
   homeDirectory,
   appDataDirectory: app.getPath('appData'),
   hyperUserDataDirectory: app.getPath('userData'),
@@ -101,7 +101,7 @@ const bunExecutable = process.platform === 'win32' ? 'bun.exe' : 'bun';
 const bundledBun = path.resolve(appDirectory, '../bin', bunExecutable);
 /** Resolved Bun binary used for plugin installs. */
 const bun = (() => {
-  const bunCandidate = process.env.BUN_PATH ?? bundledBun;
+  const bunCandidate = process.env['BUN_PATH'] ?? bundledBun;
 
   try {
     statSync(bunCandidate);

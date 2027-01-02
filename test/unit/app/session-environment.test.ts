@@ -39,7 +39,7 @@ test('locale and terminal defaults replace inherited values before profile and p
         profiles.push(name);
         return profile;
       },
-      decorateEnv: (base) => ({...base, DECORATED: base.TERM, TERM: 'plugin-term'})
+      decorateEnv: (base) => ({...base, DECORATED: base['TERM'], TERM: 'plugin-term'})
     })
   );
   expect(profiles).toEqual(['work']);
@@ -64,7 +64,7 @@ test('AppImage shell reads and PATH cleanup require APPIMAGE and APPDIR together
     );
     const bundled = Boolean('APPIMAGE' in pair && 'APPDIR' in pair);
     expect(shells).toEqual(bundled ? ['/resolved/shell'] : []);
-    expect(env.PATH).toBe(bundled ? '/cli:/usr/bin' : source.PATH);
+    expect(env['PATH']).toBe(bundled ? '/cli:/usr/bin' : source.PATH);
     expect(source.PATH).toBe('/mount/bin:/usr/bin:/mount/lib');
   }
 });
@@ -72,7 +72,7 @@ test('AppImage shell reads and PATH cleanup require APPIMAGE and APPDIR together
 test('AppImage adds the CLI directory when the cleaned shell environment has no PATH', () => {
   const sourceEnv = Object.freeze({APPIMAGE: '/image', APPDIR: '/mount'});
   const env = createSessionEnvironment('default', '/shell', portsFor({sourceEnv, readShellEnv: () => sourceEnv}));
-  expect(env.PATH).toBe('/cli:');
+  expect(env['PATH']).toBe('/cli:');
 });
 
 test('only the unchanged nonempty Electron GOOGLE_API_KEY is removed before decoration', () => {
@@ -97,8 +97,8 @@ test('only the unchanged nonempty Electron GOOGLE_API_KEY is removed before deco
         }
       })
     );
-    expect(env.GOOGLE_API_KEY).toBe(expected);
-    expect(decorated[0]?.GOOGLE_API_KEY).toBe(expected);
+    expect(env['GOOGLE_API_KEY']).toBe(expected);
+    expect(decorated[0]?.['GOOGLE_API_KEY']).toBe(expected);
     expect(sourceEnv.GOOGLE_API_KEY).toBe(sourceKey);
   }
 });

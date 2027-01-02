@@ -9,6 +9,21 @@ import {orderWindowControlButtons, stopDoubleClickPropagation} from './header-co
 import Tabs_ from './tabs';
 import * as styles from './header.module.css';
 
+const {
+  headerAppTitle: headerAppTitleClass,
+  headerCloseWindow: headerCloseWindowClass,
+  headerHamburgerMenuLeft: headerHamburgerMenuLeftClass,
+  headerHamburgerMenuRight: headerHamburgerMenuRightClass,
+  headerHeader: headerHeaderClass,
+  headerHeaderRounded: headerHeaderRoundedClass,
+  ['headerShape']: headerIconClass,
+  ['headerShapeButton']: headerIconButtonClass,
+  headerWindowControls: headerWindowControlsClass,
+  headerWindowControlsLeft: headerWindowControlsLeftClass,
+  headerWindowHeader: headerWindowHeaderClass,
+  headerWindowHeaderWithBorder: headerWindowHeaderWithBorderClass
+} = styles;
+
 const Tabs = decorate(Tabs_, 'Tabs');
 
 type WindowControlButton = {
@@ -106,28 +121,28 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
       ariaLabel: props.minimizeWindowAria,
       href: './renderer/assets/icons.svg#minimize-window',
       onClick: handleMinimizeClick,
-      className: styles.headerShapeButton
+      className: headerIconButtonClass
     },
     {
       key: 'maximize',
       ariaLabel: props.maximized ? props.restoreWindowAria : props.maximizeWindowAria,
       href: maxButtonHref,
       onClick: handleMaximizeClick,
-      className: styles.headerShapeButton
+      className: headerIconButtonClass
     },
     {
       key: 'close',
       ariaLabel: props.closeWindowAria,
       href: './renderer/assets/icons.svg#close-window',
       onClick: handleCloseClick,
-      className: `${styles.headerShapeButton} ${styles.headerCloseWindow}`
+      className: `${headerIconButtonClass} ${headerCloseWindowClass}`
     }
   ] satisfies [WindowControlButton, WindowControlButton, WindowControlButton];
   const orderedWindowControlButtons = orderWindowControlButtons(windowControlButtons, left);
 
   return (
     <header
-      className={`${styles.headerHeader} ${isMac ? styles.headerHeaderRounded : ''}`}
+      className={`${headerHeaderClass} ${isMac ? headerHeaderRoundedClass : ''}`}
       onMouseDown={handleHeaderMouseDown}
       onMouseUp={() => globalThis.focusActiveTerm?.()}
       onDoubleClick={handleMaximizeClick}
@@ -135,25 +150,25 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
     >
       {!isMac && (
         <div
-          className={`${styles.headerWindowHeader} ${props.tabs.length > 1 ? styles.headerWindowHeaderWithBorder : ''}`}
+          className={`${headerWindowHeaderClass} ${props.tabs.length > 1 ? headerWindowHeaderWithBorderClass : ''}`}
           style={{borderColor}}
         >
           {hambMenu && (
             <button
               type="button"
-              className={`${styles.headerShapeButton} ${left ? styles.headerHamburgerMenuRight : styles.headerHamburgerMenuLeft}`}
+              className={`${headerIconButtonClass} ${left ? headerHamburgerMenuRightClass : headerHamburgerMenuLeftClass}`}
               onClick={handleHamburgerMenuClick}
               onDoubleClick={stopDoubleClickPropagation}
               aria-label={props.openMenuAria}
             >
-              <svg className={styles.headerShape}>
+              <svg className={headerIconClass}>
                 <use xlinkHref="./renderer/assets/icons.svg#hamburger-menu" />
               </svg>
             </button>
           )}
-          <span className={styles.headerAppTitle}>{title}</span>
+          <span className={headerAppTitleClass}>{title}</span>
           {winCtrls && (
-            <div className={`${styles.headerWindowControls} ${left ? styles.headerWindowControlsLeft : ''}`}>
+            <div className={`${headerWindowControlsClass} ${left ? headerWindowControlsLeftClass : ''}`}>
               {orderedWindowControlButtons.map((button) => (
                 <button
                   key={button.key}
@@ -163,7 +178,7 @@ const Header = forwardRef(function Header(props: HeaderProps, ref: React.Forward
                   onDoubleClick={stopDoubleClickPropagation}
                   aria-label={button.ariaLabel}
                 >
-                  <svg className={styles.headerShape}>
+                  <svg className={headerIconClass}>
                     <use xlinkHref={button.href} />
                   </svg>
                 </button>

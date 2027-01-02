@@ -24,6 +24,14 @@ import SettingsContainer from './settings';
 import TermsContainer from './terms';
 import * as styles from './hyper.module.css';
 
+const {
+  hyperMain: hyperMainClass,
+  hyperMainRounded: hyperMainRoundedClass,
+  surfaceHost: surfaceHostClass,
+  surfaceLayer: surfaceLayerClass,
+  surfaceLayerOffscreen: surfaceLayerOffscreenClass
+} = styles;
+
 const isMac = /Mac/.test(navigator.userAgent);
 
 const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedRef<HTMLDivElement>) {
@@ -69,19 +77,19 @@ const Hyper = forwardRef(function Hyper(props: HyperProps, ref: React.ForwardedR
     <div id="hyper" ref={ref}>
       <div
         style={{fontFamily: uiFontFamily, borderColor, borderWidth}}
-        className={`${styles.hyperMain} ${isMac_ ? styles.hyperMainRounded : ''} ${fullScreen ? 'fullScreen' : ''}`}
+        className={`${hyperMainClass} ${isMac_ ? hyperMainRoundedClass : ''} ${fullScreen ? 'fullScreen' : ''}`}
       >
         <HeaderContainer />
-        <div className={styles.surfaceHost}>
+        <div className={surfaceHostClass}>
           <div
-            className={`${styles.surfaceLayer} ${props.isSettingsSurfaceActive ? styles.surfaceLayerOffscreen : ''}`}
+            className={`${surfaceLayerClass} ${props.isSettingsSurfaceActive ? surfaceLayerOffscreenClass : ''}`}
             inert={props.isSettingsSurfaceActive}
           >
             <TermsContainer ref_={onTermsRef} />
           </div>
           {props.isSettingsOpen && (
             <div
-              className={`${styles.surfaceLayer} ${props.isSettingsSurfaceActive ? '' : styles.surfaceLayerOffscreen}`}
+              className={`${surfaceLayerClass} ${props.isSettingsSurfaceActive ? '' : surfaceLayerOffscreenClass}`}
               inert={!props.isSettingsSurfaceActive}
             >
               <SettingsContainer isActive={props.isSettingsSurfaceActive} />

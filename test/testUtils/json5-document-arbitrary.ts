@@ -236,7 +236,7 @@ export const json5EditArbitrary: fc.Arbitrary<EditCase> = fc
     // with an object `config` member, so the parsed value has that shape.
     const config = document.value as JsonObject;
     // SAFETY: as above; `printDocument` always writes an object `config`.
-    const existing = config.config as JsonObject;
+    const existing = config['config'] as JsonObject;
     const chosenKey = replacesExisting && Object.keys(existing).length > 0 ? Object.keys(existing)[0] : key;
     return {...document, key: chosenKey, nextValue};
   });

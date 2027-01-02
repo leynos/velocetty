@@ -34,6 +34,16 @@ import useClickAway from 'react-use/lib/useClickAway';
 import type {configOptions} from '@shared/types/config';
 import * as styles from './new-tab.module.css';
 
+const {
+  newTab: newTabClass,
+  newTabMac: newTabMacClass,
+  profileDropdown: profileDropdownClass,
+  profileDropdownItem: profileDropdownItemClass,
+  profileDropdownItemDefault: profileDropdownItemDefaultClass,
+  tabsHidden: tabsHiddenClass,
+  tabsVisible: tabsVisibleClass
+} = styles;
+
 interface Props {
   defaultProfile: string;
   profiles: configOptions['profiles'];
@@ -50,7 +60,7 @@ const isMac = /Mac/.test(navigator.userAgent);
 
 /** Returns the CSS class string for the new-tab trigger button. */
 function newTabButtonClass(tabsVisible: boolean): string {
-  return [styles.newTab, isMac ? styles.newTabMac : null, tabsVisible ? styles.tabsVisible : styles.tabsHidden]
+  return [newTabClass, isMac ? newTabMacClass : null, tabsVisible ? tabsVisibleClass : tabsHiddenClass]
     .filter(Boolean)
     .join(' ');
 }
@@ -58,8 +68,8 @@ function newTabButtonClass(tabsVisible: boolean): string {
 /** Returns the CSS class string for a profile dropdown item. */
 function profileItemClass(name: string, defaultProfile: string, profileCount: number): string {
   return [
-    styles.profileDropdownItem,
-    name === defaultProfile && profileCount > 1 ? styles.profileDropdownItemDefault : null
+    profileDropdownItemClass,
+    name === defaultProfile && profileCount > 1 ? profileDropdownItemDefaultClass : null
   ]
     .filter(Boolean)
     .join(' ');
@@ -137,7 +147,7 @@ const DropdownButton = ({defaultProfile, profiles, openNewTab, backgroundColor, 
       {dropdownOpen && (
         <div
           key="dropdown"
-          className={styles.profileDropdown}
+          className={profileDropdownClass}
           role="menu"
           onBlur={handleDropdownBlur}
           onKeyDown={handleEscapeKey}

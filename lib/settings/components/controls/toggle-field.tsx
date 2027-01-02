@@ -5,6 +5,8 @@ import * as styles from './controls.module.css';
 
 import type {FieldControlProps} from './types';
 
+const {control: controlClass} = styles;
+
 /**
  * Renders a switch for a boolean setting. A toggle applies immediately, which
  * is why it commits on change rather than on Enter.
@@ -18,7 +20,7 @@ export const ToggleField = (props: FieldControlProps): ReactElement<ComponentPro
     type="checkbox"
     role="switch"
     aria-checked={props.draft === 'true'}
-    className={styles.control}
+    className={controlClass}
     checked={props.draft === 'true'}
     disabled={props.isDisabled}
     aria-invalid={props.hasErrors}

@@ -153,7 +153,7 @@ const loadConfigDocument = (source: ConfigDocumentSource): StepOutcome<Json5Docu
   if (!isJsonObject(root)) {
     return {kind: 'refused', reason: 'config-not-object'};
   }
-  if (!isJsonObject(root.config)) {
+  if (!isJsonObject(root['config'])) {
     return {kind: 'refused', reason: 'config-not-object'};
   }
   return {kind: 'ok', value: text};

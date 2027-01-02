@@ -316,8 +316,8 @@ export const resolveLaunchConfig = (options: ResolveLaunchConfigOptions = {}) =>
   if (!isSupportedPlatform(platform)) {
     throw new Error('Path to the built binary needs to be defined for this platform in E2E launch helpers.');
   }
-  const ci = options.ci ?? process.env.CI;
-  const electronDisableSandbox = options.electronDisableSandbox ?? process.env.ELECTRON_DISABLE_SANDBOX;
+  const ci = options.ci ?? process.env['CI'];
+  const electronDisableSandbox = options.electronDisableSandbox ?? process.env['ELECTRON_DISABLE_SANDBOX'];
   const baseDir = options.baseDir ?? moduleDirectory;
 
   let pathToBinary: string;

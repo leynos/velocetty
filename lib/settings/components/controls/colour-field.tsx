@@ -7,6 +7,8 @@ import {isColourValue} from '../../coerce';
 
 import {keyHandlerFor, type FieldControlProps} from './types';
 
+const {colour: colourClass, control: controlClass, swatch: swatchClass} = styles;
+
 const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 
 /**
@@ -17,16 +19,16 @@ const HEX_COLOUR = /^#(?:[0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
  * @returns The colour input with its swatch.
  */
 export const ColourField = (props: FieldControlProps): ReactElement<ComponentProps<'input'>> => (
-  <span className={styles.colour}>
+  <span className={colourClass}>
     <span
-      className={styles.swatch}
+      className={swatchClass}
       aria-hidden="true"
       style={{backgroundColor: isColourValue(props.draft) ? props.draft : 'transparent'}}
     />
     <input
       id={props.controlId}
       type="text"
-      className={styles.control}
+      className={controlClass}
       value={props.draft}
       disabled={props.isDisabled}
       aria-invalid={props.hasErrors}

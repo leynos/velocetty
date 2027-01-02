@@ -17,7 +17,7 @@ test('manifest defaults fill gaps under the stored values', () => {
     {id: 'demo', settingsDefaults: {enabled: true, message: 'default'}}
   ]);
 
-  expect(merged.demo).toEqual({enabled: true, message: 'stored'});
+  expect(merged['demo']).toEqual({enabled: true, message: 'stored'});
   expect(patches).toHaveLength(1);
   expect(patches[0]?.pluginId).toBe('demo');
 });
@@ -32,7 +32,7 @@ test('the stored namespace is left unchanged', () => {
 
   expect(namespace).toEqual({demo: {message: 'stored'}});
   expect(merged).not.toBe(namespace);
-  expect(merged.fresh).toEqual({enabled: true});
+  expect(merged['fresh']).toEqual({enabled: true});
 });
 
 test('a plugin whose stored settings already match is not patched', () => {

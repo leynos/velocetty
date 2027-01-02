@@ -4,7 +4,6 @@
     "composite": false,
     "noEmit": true,
     "exactOptionalPropertyTypes": false,
-    "noPropertyAccessFromIndexSignature": false,
     "noUncheckedIndexedAccess": false,
     "paths": {
       "native-process-working-directory": ["./typings/native-process-working-directory.d.ts"],

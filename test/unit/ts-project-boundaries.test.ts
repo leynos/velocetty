@@ -12,10 +12,10 @@ const readWorkspaceFile = async (workspaceRelativePath: string) =>
 test('app/tsconfig includes shared runtime globals typing file', async () => {
   const appTsconfigRaw = await readWorkspaceFile('app/tsconfig.json');
   const parsedTsconfig: unknown = JSON.parse(appTsconfigRaw);
-  if (!isJsonObject(parsedTsconfig) || !Array.isArray(parsedTsconfig.include)) {
+  if (!isJsonObject(parsedTsconfig) || !Array.isArray(parsedTsconfig['include'])) {
     throw new Error('Expected app/tsconfig.json to contain an include array.');
   }
-  const includePaths = parsedTsconfig.include.filter(isString);
+  const includePaths = parsedTsconfig['include'].filter(isString);
 
   expect(includePaths).toContain('../typings/runtime-globals.d.ts');
 });
@@ -27,7 +27,7 @@ test('app/start.ts imports runtime globals from typings, not lib project files',
   expect(appStartSource).not.toContain("import type {VelocettyRuntimeGlobals} from '../lib/utils/remote-plugins';");
 });
 
-test('typecheck project inherits noImplicitOverride from the strict base', async () => {
+test('typecheck project inherits both strict flags from the strict base', async () => {
   const [baseSource, typecheckSource] = await Promise.all([
     readWorkspaceFile('tsconfig.base.json'),
     readWorkspaceFile('tsconfig.typecheck.json')
@@ -37,11 +37,14 @@ test('typecheck project inherits noImplicitOverride from the strict base', async
 
   expect(baseConfig).toHaveProperty('compilerOptions.noImplicitOverride', true);
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noImplicitOverride');
+  expect(baseConfig).toHaveProperty('compilerOptions.noPropertyAccessFromIndexSignature', true);
+  expect(typecheckConfig).not.toHaveProperty('compilerOptions.noPropertyAccessFromIndexSignature');
 });
 
-test('the compiler resolves noImplicitOverride for the typecheck project', () => {
+test('the compiler resolves both strict flags for the typecheck project', () => {
   const result = Bun.spawnSync(['bunx', 'tsgo', '--showConfig', '--project', 'tsconfig.typecheck.json']);
   expect(result.exitCode, result.stderr.toString()).toBe(0);
   const config: unknown = JSON.parse(result.stdout.toString());
   expect(config).toHaveProperty('noImplicitOverride', true);
+  expect(config).toHaveProperty('noPropertyAccessFromIndexSignature', true);
 });

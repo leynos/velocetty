@@ -105,7 +105,7 @@ const editValueMatches = (edit: ConfigEditRequest, appliedValue: JsonValue | und
  * one diagnosed key at a time.
  */
 const collectEditDiagnostics = (job: ConfigDiagnosticJob): readonly configValidationDiagnostic[] => {
-  const configValue = isJsonObject(job.candidate) ? job.candidate.config : {};
+  const configValue = isJsonObject(job.candidate) ? job.candidate['config'] : {};
   const keyPath = `/${job.edit.path.join('/')}`;
   const schemaDiagnostics = validateConfigOptions(configValue).filter((diagnostic) =>
     concernsPath(diagnostic, keyPath)

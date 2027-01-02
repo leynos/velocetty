@@ -230,7 +230,7 @@ const resolvePathLayout = (): PathLayout => ({
   // C:\Users\<user>\AppData\Local\Programs\hyper\resources\bin
   binPath: path.dirname(cliScriptPath),
   // C:\Users\<user>\AppData\Local\hyper
-  oldPath: path.resolve(process.env.LOCALAPPDATA!, 'hyper')
+  oldPath: path.resolve(process.env['LOCALAPPDATA']!, 'hyper')
 });
 
 const addBinToUserPath = () => {
@@ -286,7 +286,7 @@ export const installCLI = async (withNotification: boolean) => {
     }
   } else if (process.platform === 'darwin' || process.platform === 'linux') {
     // AppImages are mounted on run at a temporary path, don't create symlink
-    if (process.env.APPIMAGE) {
+    if (process.env['APPIMAGE']) {
       console.log('Skipping CLI symlink creation as it is an AppImage install');
       return;
     }
