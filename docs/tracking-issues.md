@@ -22,28 +22,12 @@ Issue: [#24](https://github.com/leynos/velocetty/issues/24)
 
 ## BOUNDARY-001 Parse CommonJS imports in package boundary checks
 
-Status: Open  
-Owner: TBD  
-Last updated: 2026-02-12  
-Issue: [#23](https://github.com/leynos/velocetty/issues/23)
+Status: Complete ([#23](https://github.com/leynos/velocetty/issues/23))
 
-### BOUNDARY-001 summary
-
-- Extend `scripts/check-package-boundaries.mjs` to detect boundary violations in
-  CommonJS `require(...)` usage as well as ECMAScript modules (ESM) `import`/
-  `export` forms.
-- Prefer Abstract Syntax Tree (AST)-based parsing over regex-only
-  matching so alias, relative, dynamic, and CommonJS import forms are evaluated
-  consistently.
-- Add targeted unit tests for the checker to prevent regressions in import
-  detection logic.
-
-### BOUNDARY-001 exit criteria
-
-- `bun run check:boundaries` fails on disallowed cross-layer imports using
-  `require(...)`.
-- Checker tests cover alias, relative, dynamic import, and CommonJS paths.
-- `make lint` and `make test` remain green with the stronger guardrail.
+The checker uses the TypeScript syntax tree to inspect literal CommonJS
+`require(...)` calls alongside static imports, exports, and dynamic imports.
+`test/unit/package-boundaries.test.ts` covers forbidden aliases and relative
+paths, permitted local calls, and text inside comments.
 
 ## CONTRACT-001 Decouple schema generation from legacy typings source
 
