@@ -247,7 +247,7 @@ describe('config-hot-reload', () => {
     });
 
     it('should apply live changes and return success result', () => {
-      const applied: Partial<configOptions>[] = [];
+      const applied: LiveConfigPatch[] = [];
       const deps = {
         ...createMockDependencies(),
         applyLiveConfig: (config: LiveConfigPatch) => applied.push(config)
@@ -258,6 +258,7 @@ describe('config-hot-reload', () => {
       const result = handler.processReload(newConfig);
 
       expect(result.success).toBe(true);
+      expect(result).not.toHaveProperty('errors');
       expect(result.appliedLive).toContain('fontSize');
       expect(applied.length).toBe(1);
       expect(applied[0].fontSize).toBe(14);
@@ -299,7 +300,7 @@ describe('config-hot-reload', () => {
     });
 
     it('should not apply live changes when autoApplyLive is false', () => {
-      const applied: Partial<configOptions>[] = [];
+      const applied: LiveConfigPatch[] = [];
       const deps = {
         ...createMockDependencies(),
         applyLiveConfig: (config: LiveConfigPatch) => applied.push(config)

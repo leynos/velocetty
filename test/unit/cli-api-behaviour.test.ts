@@ -33,7 +33,7 @@ type GotRequestOptions = {
 };
 
 type CliHarnessOptions = {
-  readonly appData?: string;
+  readonly appData?: string | undefined;
   readonly brokenLinkPaths?: Set<string>;
   readonly configData?: ConfigData;
   readonly env?: {
@@ -47,7 +47,7 @@ type CliHarnessOptions = {
   readonly gotError?: GotError | null;
   readonly gotVersions?: unknown;
   readonly hasReadFileSyncOverride?: boolean;
-  readonly homeDirectory?: string;
+  readonly homeDirectory?: string | undefined;
   /**
    * Paths whose `stat` and `lstat` fail, so the probe reports a fault rather
    * than absence. `inaccessibleCode` picks the code, which defaults to

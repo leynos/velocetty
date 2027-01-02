@@ -1766,31 +1766,45 @@ those flags.
 `make all` runs typechecking and linting separately. `make typecheck` runs
 `bun run check:types` to compile `tsconfig.typecheck.json`. This project
 inherits `strict`, `useUnknownInCatchVariables`,
-`noPropertyAccessFromIndexSignature`, and `verbatimModuleSyntax` from
-`tsconfig.base.json`. It relaxes `noUncheckedIndexedAccess`, and
-`exactOptionalPropertyTypes`. It includes `app/`, `lib/`, `cli/`, `typings/`,
+`noPropertyAccessFromIndexSignature`, `exactOptionalPropertyTypes`, and
+`verbatimModuleSyntax` from `tsconfig.base.json`. It relaxes
+`noUncheckedIndexedAccess`. It includes `app/`, `lib/`, `cli/`, `typings/`,
 `shared/src/`, and `test/`.
 
 Those remaining relaxations are a measured ratchet, not an oversight. Enabling
 `noImplicitOverride` required 17 `TS4114` repairs across five files. An earlier
 attempt to turn every base flag on reported 408 errors across 69 files;
-`noUncheckedIndexedAccess` alone accounts for most of them, because
+`noUncheckedIndexedAccess` accounts for most of them, because
 `seamless-immutable` maps an immutable record to an index access that yields
 `T | undefined`. Strict nullability, which is now on, is what catches the
 defects that matter: a lookup that can miss, a callback that can be absent, and
-a `catch` binding that is `unknown`. The optional-property and index-access
-flags are the next step on the ratchet, one directory at a time.
+a `catch` binding that is `unknown`. The index-access flag is the next step on
+the ratchet, one directory at a time.
 
-Four production projects therefore fall outside every local gate:
+Enabling `exactOptionalPropertyTypes` resolved 84 diagnostics on the current
+stack. Local contracts permit explicit `undefined` when producers supply it. In
+live configuration patches, an omitted key retains its value, while an explicit
+`undefined` removes that optional key. At third-party boundaries, optional keys
+with undefined values are omitted. Reducers narrow values before writing state
+fields that must remain defined, and a successful config reload omits its
+`errors` property.
+
+The local typecheck omits four production configurations.
 
 | Project        | Command                                | Strictness           |
 | -------------- | -------------------------------------- | -------------------- |
 | `shared/`      | `bun run build:shared`                 | `tsconfig.base.json` |
 | `frontend/`    | `bun run build:frontend`               | `tsconfig.base.json` |
 | `backend/`     | `bun run build:backend`                | `tsconfig.base.json` |
-| `app/` (build) | `bunx tsgo -p app/tsconfig.build.json` | `tsconfig.base.json` |
+| `app/` (build) | `bunx tsgo -p app/tsconfig.build.json` | Base with overrides  |
 
 Table 2: production projects that the local typecheck gate omits.
+
+The app build extends the base but disables `exactOptionalPropertyTypes`,
+`noImplicitAny`, `noImplicitOverride`, `noPropertyAccessFromIndexSignature`,
+`noUncheckedIndexedAccess`, `useUnknownInCatchVariables` and
+`verbatimModuleSyntax`. Run `make typecheck` to check optional properties in
+app sources.
 
 The esbuild bundle (`build/esbuild/`) and the emitted `CommonJS` interop are
 also unchecked locally. A change can pass every local gate and still fail CI,

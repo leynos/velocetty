@@ -5,14 +5,14 @@ export type DirectoryPaths = Readonly<{
   isAbsolute(path: string): boolean;
 }>;
 export type LaunchDirectory = Readonly<{
-  argument?: string;
+  argument?: string | undefined;
   platform: string;
-  configuredDirectory?: string;
+  configuredDirectory?: string | undefined;
   homeDirectory: string;
 }>;
 export type PreservedDirectory = Readonly<{
-  preserveCWD?: boolean;
-  active?: {profile: string; pty?: {pid: number} | null};
+  preserveCWD?: boolean | undefined;
+  active?: {profile: string; pty?: {pid: number} | null} | undefined;
   profile: string;
 }>;
 export type PreservedDirectoryPorts = Readonly<{

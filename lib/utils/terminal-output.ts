@@ -30,7 +30,7 @@ export type TerminalWriteResult = {readonly kind: 'accepted' | 'closed' | 'stale
 
 export type TerminalOutputReporter = NonNullable<OutputReport>;
 export type TerminalOutputOptions = {
-  report?: TerminalOutputReporter;
+  report?: TerminalOutputReporter | undefined;
   now?: OutputClock;
   scheduleAcknowledgement?: OutputAcknowledgementScheduler;
 };
@@ -44,7 +44,7 @@ export class TerminalOutput {
   private readonly presentation: OutputPresentation;
   private readonly sourceGroups: OutputSourceQueue;
   private readonly restoreBarrier: OutputRestoreBarrier;
-  private readonly reporter?: TerminalOutputReporter;
+  private readonly reporter?: TerminalOutputReporter | undefined;
   private readonly now: OutputClock;
   private readonly unattachedWrites = new PreAttachOutputQueue();
   private closed = false;

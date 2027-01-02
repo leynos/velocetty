@@ -98,7 +98,7 @@ const resolveSplitTarget = (state: ITermState, action: SessionAddAction): ITermG
 const resolveParentGroup = (
   state: ITermState,
   activeGroup: ITermGroup,
-  splitDirection: SessionAddAction['splitDirection']
+  splitDirection: NonNullable<SessionAddAction['splitDirection']>
 ) => {
   const parentGroup = activeGroup.parentUid ? getTermGroup(state.termGroups, activeGroup.parentUid) : activeGroup;
   const isSameDirection = !parentGroup.direction || parentGroup.direction === splitDirection;
@@ -115,7 +115,7 @@ const splitExistingSession = (
   state: ITermState,
   parentGroup: ITermGroup,
   newSession: ITermGroup,
-  splitDirection: SessionAddAction['splitDirection']
+  splitDirection: NonNullable<SessionAddAction['splitDirection']>
 ) => {
   const existingSession = TermGroup({
     uid: uuidv4(),
@@ -133,8 +133,12 @@ const splitExistingSession = (
   );
 };
 
-const splitGroup = (state: ITermState, action: SessionAddAction) => {
-  const {splitDirection, uid} = action;
+const splitGroup = (
+  state: ITermState,
+  action: SessionAddAction,
+  splitDirection: NonNullable<SessionAddAction['splitDirection']>
+) => {
+  const {uid} = action;
   const activeGroup = resolveSplitTarget(state, action);
   const parentGroup = resolveParentGroup(state, activeGroup, splitDirection);
   const newSession = TermGroup({
@@ -250,7 +254,7 @@ const reducer: ITermGroupReducer = (state = initialState, action) => {
   switch (action.type) {
     case SESSION_ADD: {
       if (action.splitDirection) {
-        state = splitGroup(state, action);
+        state = splitGroup(state, action, action.splitDirection);
         return setActiveGroup(state, action);
       }
 

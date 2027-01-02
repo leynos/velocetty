@@ -8,13 +8,13 @@ export type RestoreLog = {
   kind: EnrichedTerminalOutputReport['kind'];
   token: number;
   completed: number;
-  target?: number;
-  latencyMs?: number;
-  received?: number;
-  sequence?: number;
-  restoreCount?: number;
-  revealCount?: number;
-  timeoutCount?: number;
+  target?: number | undefined;
+  latencyMs?: number | undefined;
+  received?: number | undefined;
+  sequence?: number | undefined;
+  restoreCount?: number | undefined;
+  revealCount?: number | undefined;
+  timeoutCount?: number | undefined;
 };
 export type RestoreSpan = {
   kind: 'span';

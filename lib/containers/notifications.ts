@@ -1,8 +1,10 @@
+/** @file Connect visible notifications to renderer actions and plug-in hooks. */
 import type {HyperState, HyperDispatch} from '../../typings/hyper';
 import {dismissNotification} from '../actions/notifications';
 import {installUpdate} from '../actions/updater';
 import Notifications from '../components/notifications';
 import {connect} from '../utils/plugins';
+import {mapUpdateNotification} from './update-notification';
 
 type NotificationPropsState = Partial<{
   fontShowing: boolean;
@@ -13,7 +15,7 @@ type NotificationPropsState = Partial<{
   rows: number | null;
   updateShowing: boolean;
   updateVersion: string | null;
-  updateNote: string | null;
+  updateNote: string | null | undefined;
   updateReleaseUrl: string | null;
   updateCanInstall: boolean | null;
   messageShowing: boolean;
@@ -51,14 +53,7 @@ const mapStateToProps = (state: HyperState) => {
   }
 
   if (notifications.updates) {
-    state_ = {
-      ...state_,
-      updateShowing: true,
-      updateVersion: ui.updateVersion,
-      updateNote: ui.updateNotes?.split('\n')[0],
-      updateReleaseUrl: ui.updateReleaseUrl,
-      updateCanInstall: ui.updateCanInstall
-    };
+    state_ = {...state_, ...mapUpdateNotification(ui)};
   } else if (notifications.message) {
     state_ = {
       ...state_,

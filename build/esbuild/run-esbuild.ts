@@ -263,7 +263,7 @@ const createPostcssPluginWithoutModules = (): Plugin => {
 
       // Re-register captured handlers with the original onLoad
       for (const {filter, namespace, callback} of onLoadCallbacks) {
-        build.onLoad({filter, namespace}, callback);
+        build.onLoad(namespace === undefined ? {filter} : {filter, namespace}, callback);
       }
     }
   };

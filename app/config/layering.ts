@@ -242,7 +242,9 @@ export const resolveConfigLayers = (
  * @param raw - The raw configuration payload.
  * @returns The configOptions portion, or null if none.
  */
-export const extractConfigOptions = (raw: rawConfig): ConfigOverrides | null => {
+export const extractConfigOptions = (
+  raw: Omit<rawConfig, 'config'> & {config?: rawConfig['config'] | undefined}
+): ConfigOverrides | null => {
   return raw.config ?? null;
 };
 

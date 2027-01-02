@@ -69,8 +69,8 @@ type SnapshotModuleLoader = {
 
 type SnapshotRuntimeEnvironment = {
   document?: Document | undefined;
-  require?: SnapshotModuleRequire;
-  snapshotResult?: SnapshotRuntimeResult;
+  require?: SnapshotModuleRequire | undefined;
+  snapshotResult?: SnapshotRuntimeResult | undefined;
   window?: {require?: SnapshotModuleRequire} | undefined;
 };
 

@@ -28,7 +28,7 @@ export type RestoreDecision =
 export function shouldRestoreOutput(input: {
   documentHidden: boolean;
   isActiveRootGroup: boolean;
-  isSettingsSurfaceActive?: boolean;
+  isSettingsSurfaceActive?: boolean | undefined;
 }): boolean {
   if (input.isSettingsSurfaceActive) return false;
   return !input.documentHidden && input.isActiveRootGroup;

@@ -105,7 +105,7 @@ const renderControl = (props: SettingRowProps, controlProps: FieldControlProps):
 
 type RowLabelProps = {
   readonly label: string;
-  readonly description?: string;
+  readonly description?: string | undefined;
   readonly isProfileOverridden: boolean;
   readonly controlId: string;
   readonly descriptionId: string;
@@ -131,7 +131,7 @@ const RowLabel = (props: RowLabelProps): ReactElement => (
 
 type RowNotesProps = {
   readonly isDisabled: boolean;
-  readonly disabledReason?: string;
+  readonly disabledReason?: string | undefined;
   readonly errors: readonly string[];
   readonly disabledId: string;
   readonly errorsId: string;

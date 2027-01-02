@@ -31,24 +31,24 @@ export const asTabDecorationProviderId = (value: string): TabDecorationProviderI
 
 /** Badge contribution shown alongside a tab label. */
 export type TabDecorationBadge = {
-  text?: string;
-  icon?: string;
-  tooltip?: string;
-  kind?: 'info' | 'warn' | 'error';
+  text?: string | undefined;
+  icon?: string | undefined;
+  tooltip?: string | undefined;
+  kind?: 'info' | 'warn' | 'error' | undefined;
 };
 
 /** Actionable widget contribution shown on a tab. */
 export type TabDecorationWidget = {
   icon: string;
   command: CommandId;
-  tooltip?: string;
+  tooltip?: string | undefined;
 };
 
 /** Combined decoration output for a single tab. */
 export type TabDecoration = {
   icon?: {name: string; tooltip?: string};
-  title?: string;
-  subtitle?: string;
+  title?: string | undefined;
+  subtitle?: string | undefined;
   badges?: TabDecorationBadge[];
   widgets?: TabDecorationWidget[];
 };
@@ -59,7 +59,7 @@ export type TabDecorationContext = {
   tabIndex: number;
   active: boolean;
   hasActivity: boolean;
-  title?: string;
+  title?: string | undefined;
   /** `settings` marks the singleton settings tab; providers are skipped for it. */
   tabType?: 'terminal' | 'settings';
 };
@@ -69,13 +69,13 @@ export type TabDecorationProvider = {
   id: TabDecorationProviderId;
   priority: number;
   provideDecoration: (context: TabDecorationContext) => TabDecoration | null | undefined;
-  subscribe?: (onDidChange: () => void) => undefined | (() => void);
+  subscribe?: ((onDidChange: () => void) => undefined | (() => void)) | undefined;
 };
 
 type RegisteredProvider = {
   provider: TabDecorationProvider;
   registrationOrder: number;
-  disposeChangeListener?: () => void;
+  disposeChangeListener?: (() => void) | undefined;
 };
 
 type RegistryLogger = {

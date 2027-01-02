@@ -26,7 +26,7 @@ import {
  * A plugin may expose any of the decoration hooks; the loader only records the
  * name and version it found, leaving the rest of the module untouched.
  */
-export type PluginModule = object & {_name?: string; _version?: string};
+export type PluginModule = object & {_name?: string; _version?: string | undefined};
 
 /** Everything the loader reaches outside itself: module resolution and sinks. */
 export type PluginLoaderDependencies = Readonly<{

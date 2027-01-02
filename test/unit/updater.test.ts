@@ -26,6 +26,14 @@ type AutoUpdaterHandler = ErrorHandler | UpdateHandler;
 type FeedUrlEntry = {url: string};
 type ConfigSubscriber = () => Promise<void> | void;
 
+const restoreNodeEnv = (originalValue: string | undefined): void => {
+  if (originalValue === undefined) {
+    delete process.env.NODE_ENV;
+  } else {
+    process.env.NODE_ENV = originalValue;
+  }
+};
+
 type AutoUpdaterStub = {
   on: (event: 'error' | UpdateEvent, handler: AutoUpdaterHandler) => AutoUpdaterStub;
   removeListener: (event: UpdateEvent, handler: UpdateHandler) => AutoUpdaterStub;
@@ -281,7 +289,7 @@ test.serial('updater wires lifecycle handlers, timers, and channel updates', asy
     winStub.trigger('close');
     expect(getRemovedListeners()).toEqual([process.platform === 'linux' ? 'update-available' : 'update-downloaded']);
   } finally {
-    process.env.NODE_ENV = originalNodeEnv;
+    restoreNodeEnv(originalNodeEnv);
   }
 });
 
@@ -338,6 +346,6 @@ test.serial('updater honours disableAutoUpdates and handles updater error events
     expect(String(errorCalls[0][0])).toContain('Error fetching updates');
     expect(String(errorCalls[0][1])).toContain('simulated updater error');
   } finally {
-    process.env.NODE_ENV = originalNodeEnv;
+    restoreNodeEnv(originalNodeEnv);
   }
 });

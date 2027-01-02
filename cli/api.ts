@@ -84,19 +84,19 @@ type CliApiGotClient = {
 };
 
 type CliApiEnvironment = {
-  readonly APPDATA?: string;
-  readonly NODE_ENV?: string;
-  readonly XDG_CONFIG_HOME?: string;
+  readonly APPDATA?: string | undefined;
+  readonly NODE_ENV?: string | undefined;
+  readonly XDG_CONFIG_HOME?: string | undefined;
 };
 
 type CliApiOptions = {
-  readonly appData?: string;
+  readonly appData?: string | undefined;
   readonly env?: CliApiEnvironment;
   readonly fsModule?: CliApiFsModule;
   readonly gotClient?: CliApiGotClient;
-  readonly homeDirectory?: string;
+  readonly homeDirectory?: string | undefined;
   readonly moduleDirectory?: string;
-  readonly platform?: NodeJS.Platform;
+  readonly platform?: NodeJS.Platform | undefined;
   readonly registryUrl?: string;
 };
 

@@ -5,7 +5,7 @@ import {configureGpuMode} from '../../app/utils/configure-gpu';
 
 type SwitchCall = {
   switchName: string;
-  value?: string;
+  value?: string | undefined;
 };
 
 const createAppStub = () => {

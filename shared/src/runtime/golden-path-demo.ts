@@ -74,7 +74,7 @@ export type RuntimeTabDecorationWidget = {
 };
 
 export type RuntimeTabDecoration = {
-  readonly title?: string;
+  readonly title?: string | undefined;
   readonly subtitle?: string;
   readonly badges?: readonly RuntimeTabDecorationBadge[];
   readonly widgets?: readonly RuntimeTabDecorationWidget[];
@@ -86,7 +86,7 @@ export type RuntimeTabDecorationContext = {
   readonly tabIndex: number;
   readonly active: boolean;
   readonly hasActivity: boolean;
-  readonly title?: string;
+  readonly title?: string | undefined;
   /** `settings` marks the singleton settings tab. */
   readonly tabType?: 'terminal' | 'settings';
 };

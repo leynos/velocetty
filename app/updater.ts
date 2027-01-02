@@ -89,7 +89,7 @@ interface LoggerSeam {
 interface ReleaseInfo {
   readonly releaseNotes: string;
   readonly releaseName: string;
-  readonly updateUrl?: string;
+  readonly updateUrl?: string | undefined;
 }
 
 /**

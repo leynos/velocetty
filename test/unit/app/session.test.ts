@@ -190,10 +190,10 @@ test('fallback respawns the resolved shell and arguments, announcing readiness b
     f.advance(20);
     f.ptys[0].emitExit(1);
     expect(f.order).toEqual(['warn', 'data', 'spawn', 'ready']);
-    expect(f.spawns[1]).toEqual([
+    expect(f.spawns[1]).toStrictEqual([
       expectedShell,
       [...expectedArgs],
-      {cols: undefined, rows: undefined, cwd: undefined, env: {RESOLVED_SHELL: expectedShell}, useConpty: true}
+      {env: {RESOLVED_SHELL: expectedShell}, useConpty: true}
     ]);
     expect(f.environments).toEqual([
       ['work', '/custom-shell'],
@@ -217,4 +217,15 @@ test('environment failures propagate before PTY spawn without a startup diagnost
   expect(() => new Session({uid: 'session', profile: 'work'}, f.ports)).toThrow(failure);
   expect(f.spawns).toEqual([]);
   expect(f.warnings).toEqual([]);
+});
+
+test('forwards supplied dimensions and the working directory to the PTY', () => {
+  const f = fixture();
+  const supplied = {cols: 137, rows: 53, cwd: '/work/tree with spaces'};
+  const session = new Session({uid: 'session', profile: 'work', ...supplied}, f.ports);
+  try {
+    expect(f.spawns.at(0)?.[2]).toMatchObject(supplied);
+  } finally {
+    session.destroy();
+  }
 });

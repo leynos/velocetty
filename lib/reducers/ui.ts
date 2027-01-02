@@ -185,11 +185,11 @@ const processFontMetrics = (config: UiConfig): UiStatePartial => {
     ret.fontWeightBold = config.fontWeightBold;
   }
 
-  if (Number.isFinite(config.lineHeight)) {
+  if (config.lineHeight !== undefined && Number.isFinite(config.lineHeight)) {
     ret.lineHeight = config.lineHeight;
   }
 
-  if (Number.isFinite(config.letterSpacing)) {
+  if (config.letterSpacing !== undefined && Number.isFinite(config.letterSpacing)) {
     ret.letterSpacing = config.letterSpacing;
   }
 
@@ -214,11 +214,11 @@ const processCursorConfig = (config: UiConfig): UiStatePartial => {
     ret.cursorAccentColor = config.cursorAccentColor;
   }
 
-  if (allowedCursorStyles.has(config.cursorShape)) {
+  if (config.cursorShape !== undefined && allowedCursorStyles.has(config.cursorShape)) {
     ret.cursorShape = config.cursorShape;
   }
 
-  if (allowedCursorBlinkValues.has(config.cursorBlink)) {
+  if (config.cursorBlink !== undefined && allowedCursorBlinkValues.has(config.cursorBlink)) {
     ret.cursorBlink = config.cursorBlink;
   }
 
@@ -315,11 +315,11 @@ const processBellConfig = (config: UiConfig, state: uiState): UiStatePartial => 
 const processUIControlsConfig = (config: UiConfig): UiStatePartial => {
   const ret: UiStatePartial = {};
 
-  if (allowedHamburgerMenuValues.has(config.showHamburgerMenu)) {
+  if (config.showHamburgerMenu !== undefined && allowedHamburgerMenuValues.has(config.showHamburgerMenu)) {
     ret.showHamburgerMenu = config.showHamburgerMenu;
   }
 
-  if (allowedWindowControlsValues.has(config.showWindowControls)) {
+  if (config.showWindowControls !== undefined && allowedWindowControlsValues.has(config.showWindowControls)) {
     ret.showWindowControls = config.showWindowControls;
   }
 
