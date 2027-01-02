@@ -119,3 +119,87 @@ P-1 checks two sessions, selection, input and reflow without a PTY. Keep the
 [#318](https://github.com/leynos/velocetty/issues/318) 447-byte rapid redraw
 trace separate. It measures synchronized output on the packaged PTY path.
 Neither comparison qualifies Servo, tracked in leynos/tauri-runtime-servo#44.
+
+## Local shell experiment
+
+Use a disposable, trusted Linux development account with Bash. This grants real
+shell access as that account. The normal fixture still uses replay. Neither
+launcher runs in the application or ships in the package. Install the locked
+dependencies, build node-pty in app for the host Node ABI and install
+Playwright Chromium. Linux needs Bash and procps-ng with `/usr/bin/pgrep -A`
+support. Run from the checkout root. Node runs the native binding because this
+probe measures the Node PTY host.
+
+```bash
+bun test/browser-terminal/build.ts
+for probe in check live-session-stop browser; do
+  bun build --target=node --packages=external "test/browser-terminal/service/$probe.ts" --outfile "target/$probe.mjs"
+  node "target/$probe.mjs"
+done
+node target/browser.mjs --interactive
+```
+
+The Node client withholds output credit from A for at least 350 ms while B
+resizes to 97 by 31 and runs the shared `service/trace.ts` command. The command
+splits a UTF-8 character and a colour sequence across writes. The client
+verifies 135,168 digits before exit status 7, sends two 65,537-byte inputs to B
+and checks both shell PIDs after disconnect and exit. A separate 262,147-digit
+request tests a stall before closing the pane. A background writer sends
+524,288 digits across a shell exit and a 350 ms stall before status 9. The
+browser probe checks both prompts and the red `DONE` cells in the trace
+sentinel. Close its window to stop both sessions. Set `CHROMIUM_BIN` to select
+a local browser executable.
+
+### Wire version 1
+
+Each binary message begins with version 1, an opcode and ASCII A or B, one byte
+each. Integers use network byte order. The launcher passes independent
+single-use subprotocols in memory to the fixture origin. Admission expires
+after 30 seconds. Six connections can reach the loopback server. Only two can
+open shells. Start a fresh launcher after disconnection. Input is never
+replayed.
+
+- Open (1) and resize (3) carry unsigned 16-bit columns and rows, limited to
+  500 by 250.
+- Input (2) and output (6) carry 1 to 16,384 bytes in order. Each pane accepts
+  up to 64 KiB in flight in each direction. A paste can also fill a further 64
+  KiB of pending input. A larger event than the combined remaining budget
+  closes the pane before sending any of that event. The PTY pauses at 64 KiB
+  pending output. It reserves another 64 KiB for the crossing chunk and 64 KiB
+  for the final kernel tail, for a hard cap of 192 KiB pending per pane. While
+  paused, the launcher checks the supervisor every 20 ms. Reading resumes on
+  supervisor exit so node-pty's 200 ms close timeout does not discard the tail
+  under normal scheduling.
+- Credit (4) carries an unsigned 32-bit count. The browser acknowledges
+  output when xterm completes its write. The host acknowledges input after the
+  Linux PTY accepts the bytes. Excess credit or queue overflow ends the
+  affected connection. Shell exit waits for pending output to drain.
+- Close (5) has no payload. Exit (7) carries an unsigned 32-bit status.
+
+A Bash supervisor keeps the PTY session alive after the interactive shell
+exits. Every 50 ms it checks for other live session members, excluding itself
+and the observer. This preserves backpressure while a surviving child writes.
+Even an idle background job delays the exit status until it finishes. Closing
+the pane still stops the session.
+
+The fixture and Electron use `app/pty-spawn.ts` to load the application’s
+native PTY binding. The fixture keeps the shell, environment and flow control
+separate from Electron’s profile and fallback policy. On Linux the fixture uses
+the master descriptor exposed by node-pty 1.1 to count accepted bytes. A
+non-blocking write retries on `EAGAIN`. Recheck that adapter when updating
+node-pty. The input credit measures kernel acceptance, not shell processing.
+
+The live shutdown probe sends SIGTERM to a disposable launcher, both with a
+resistant shell and after normal shell exit with a resistant child. The
+launcher waits 400 ms before escalation and up to a further second for exit. It
+records the leader at spawn. It rescans the session during both phases, so a
+surviving child that starts another worker after the shell exits cannot hide
+that worker from the next poll. Before the new PTY session appears, teardown
+retains only the captured leader PID and start time in its inherited session;
+it never signals that inherited session as a group. Once the leader reaches its
+PTY session, teardown requires that session ID. It rejects a reused leader PID
+before and after each scan and checks process identity before each signal.
+Losing the controlling terminal on shell exit does not change session
+ownership. The identity check and signal are separate operations. Processes
+that leave the session are outside this cleanup boundary. A shutdown timeout is
+reported as a failure.
