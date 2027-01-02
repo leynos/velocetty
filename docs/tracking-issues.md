@@ -31,24 +31,11 @@ paths, permitted local calls, and text inside comments.
 
 ## CONTRACT-001 Decouple schema generation from legacy typings source
 
-Status: Open  
-Owner: TBD  
-Last updated: 2026-02-12  
-Issue: [#22](https://github.com/leynos/velocetty/issues/22)
+Status: Complete ([#22](https://github.com/leynos/velocetty/issues/22))
 
-### CONTRACT-001 summary
-
-- Move the schema generation source of truth to `shared/src/types/config.ts`
-  and remove reliance on `typings/config.d.ts` as generator input.
-- Keep `typings/` exports as compatibility shims only during migration.
-- Preserve runtime compatibility by continuing to sync generated schema output
-  to `app/config/schema.json` until downstream runtime consumers are migrated.
-
-### CONTRACT-001 exit criteria
-
-- `bun run generate-schema` reads source types from `shared/` directly.
-- `typings/config.d.ts` is no longer part of schema generation inputs.
-- Generated schema remains identical for runtime consumers and all gates pass.
+The generator reads `rawConfig` directly from `shared/src/types/config.ts`. The
+legacy `typings/config.d.ts` remains a compatibility re-export. The runtime
+still reads the synchronized copy in `app/config/schema.json`.
 
 ## CONFIG-001 Support hot-reload for WebGL renderer setting
 
