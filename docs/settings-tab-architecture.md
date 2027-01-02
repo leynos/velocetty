@@ -68,6 +68,10 @@ and every control must match the schema's type, enum, and integer-ness.
   controller per load, older revisions ignored), refreshes the field store, and
   derives the filtered panel model through `searchFieldIndices`.
 - `lib/settings/components/` — the pure view, the row, and the five controls.
+  Each row uses the same grid for the label and help text, control, Reset
+  button, and restart warning. Below 48 rem of available row width the cells
+  stack in document order. The container query accounts for the space taken by
+  the tab rail and scrollbar.
 - `lib/selectors/tab-strip.ts` and `lib/actions/tab-strip.ts` — the strip and
   the single activation path.
 - `lib/settings/surface-command-gate.ts` — which commands may run while
