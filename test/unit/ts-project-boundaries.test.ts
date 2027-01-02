@@ -1,5 +1,6 @@
 /** @file Guards TypeScript project boundaries for app/main cross-module types. */
 import {expect, test} from 'bun:test';
+import {execFileSync} from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -45,10 +46,40 @@ test('typecheck project inherits strict compiler flags from the base', async () 
   expect(typecheckConfig).not.toHaveProperty('compilerOptions.noUncheckedIndexedAccess');
 });
 
+function compilerOptions(project: string) {
+  const resolved: unknown = JSON.parse(
+    execFileSync('bun', ['x', '--no-install', 'tsgo', '--showConfig', '--project', project], {encoding: 'utf8'})
+  );
+  if (!isJsonObject(resolved)) throw new Error('Expected tsgo to report compiler options');
+  return resolved;
+}
+
+test('root project inherits strict compiler flags from the base', async () => {
+  const rootSource = await readWorkspaceFile('tsconfig.json');
+  const rootConfig: unknown = JSON.parse(rootSource);
+  expect(rootConfig).toHaveProperty('extends', './tsconfig.base.json');
+  const resolved = compilerOptions('tsconfig.json');
+  for (const option of [
+    'strict',
+    'noImplicitAny',
+    'strictNullChecks',
+    'useUnknownInCatchVariables',
+    'noImplicitOverride',
+    'noPropertyAccessFromIndexSignature',
+    'noUncheckedIndexedAccess',
+    'exactOptionalPropertyTypes',
+    'verbatimModuleSyntax'
+  ]) {
+    expect(rootConfig).not.toHaveProperty(`compilerOptions.${option}`);
+    // tsgo omits these two options when their values come from strict.
+    const inheritsStrict = option === 'noImplicitAny' || option === 'strictNullChecks';
+    const effective = inheritsStrict ? (resolved[option] ?? resolved['strict']) : resolved[option];
+    expect(effective, option).toBe(true);
+  }
+});
+
 test('the compiler resolves all four strict flags for the typecheck project', () => {
-  const result = Bun.spawnSync(['bunx', 'tsgo', '--showConfig', '--project', 'tsconfig.typecheck.json']);
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-  const config: unknown = JSON.parse(result.stdout.toString());
+  const config = compilerOptions('tsconfig.typecheck.json');
   expect(config).toHaveProperty('noImplicitOverride', true);
   expect(config).toHaveProperty('noPropertyAccessFromIndexSignature', true);
   expect(config).toHaveProperty('exactOptionalPropertyTypes', true);
