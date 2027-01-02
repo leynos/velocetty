@@ -19,7 +19,7 @@ const TermGroup = decorate(TermGroup_, 'TermGroup');
 const isMac = /Mac/.test(navigator.userAgent);
 
 export default class Terms extends React.Component<React.PropsWithChildren<TermsProps>> {
-  static contextType = CommandDispatcherContext;
+  static override contextType = CommandDispatcherContext;
   declare context: React.ContextType<typeof CommandDispatcherContext>;
 
   terms: Record<string, Term>;
@@ -39,7 +39,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
     props.ref_(this);
   }
 
-  shouldComponentUpdate(nextProps: TermsProps & {children: any}) {
+  override shouldComponentUpdate(nextProps: TermsProps & {children: any}) {
     return (
       ObjectTypedKeys(nextProps).some((i) => i !== 'write' && this.props[i] !== nextProps[i]) ||
       ObjectTypedKeys(this.props).some((i) => i !== 'write' && this.props[i] !== nextProps[i])
@@ -68,7 +68,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
     this.terms[uid] = term;
   }
 
-  componentDidMount() {
+  override componentDidMount() {
     globalThis.addEventListener('contextmenu', () => {
       const selection = globalThis.getSelection()?.toString() ?? '';
       const activeTerm = this.getActiveTerm();
@@ -79,7 +79,7 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
     });
   }
 
-  componentDidUpdate(prevProps: TermsProps) {
+  override componentDidUpdate(prevProps: TermsProps) {
     for (const uid in prevProps.sessions) {
       if (!this.props.sessions[uid]) {
         this.terms[uid].term.dispose();
@@ -88,11 +88,11 @@ export default class Terms extends React.Component<React.PropsWithChildren<Terms
     }
   }
 
-  componentWillUnmount() {
+  override componentWillUnmount() {
     this.props.ref_(null);
   }
 
-  render() {
+  override render() {
     const shift = !isMac && this.props.termGroups.length > 1;
     const scrollbarStyle: React.CSSProperties & {'--scrollbar-thumb': string} = {
       '--scrollbar-thumb': this.props.borderColor

@@ -256,7 +256,7 @@ export default class Term extends React.PureComponent<
   webglAddon: WebglAddon | null;
   ligaturesAddon: LigaturesAddon | null;
   static rendererTypes: Partial<Record<RendererUid, RendererType>> = {};
-  static contextType = CommandDispatcherContext;
+  static override contextType = CommandDispatcherContext;
   declare context: React.ContextType<typeof CommandDispatcherContext>;
   term!: Terminal;
   resizeObserver?: ResizeObserver;
@@ -278,7 +278,7 @@ export default class Term extends React.PureComponent<
   runtimeInputLatencyMetrics: ReturnType<typeof createRuntimeLatencyMetrics>;
   runtimeFrameTimingMetrics: ReturnType<typeof createRuntimeFrameTimingMetrics>;
   searchDecorations: ISearchDecorationOptions;
-  state = {
+  override state = {
     searchOptions: {
       caseSensitive: false,
       wholeWord: false,
@@ -481,7 +481,7 @@ export default class Term extends React.PureComponent<
     }
   }
 
-  componentDidMount() {
+  override componentDidMount() {
     this.termOptions = getTermOptions(this.props);
     this.term = this.props.term || new Terminal(this.termOptions);
     this.defaultBellSound = new Audio(
@@ -1201,7 +1201,7 @@ export default class Term extends React.PureComponent<
     }
   }
 
-  componentDidUpdate(prevProps: TermProps) {
+  override componentDidUpdate(prevProps: TermProps) {
     this.syncOutputVisibility();
     this.handleClearedStateChange(prevProps);
     this.handleBellSoundUpdate(prevProps);
@@ -1234,7 +1234,7 @@ export default class Term extends React.PureComponent<
     }
   };
 
-  componentWillUnmount() {
+  override componentWillUnmount() {
     this.unsubscribeOutputVisibility?.();
     this.props.output?.detach();
     terms[this.props.uid] = null;
@@ -1275,7 +1275,7 @@ export default class Term extends React.PureComponent<
     });
   }
 
-  render() {
+  override render() {
     return (
       <div
         className={`${styles.termFit} term_fit ${this.props.isTermActive ? 'term_active' : ''}`}

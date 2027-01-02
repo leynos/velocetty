@@ -154,8 +154,8 @@ The four local gates run `tsconfig.typecheck.json`. That project includes
 `app/`, `lib/`, `cli/`, `typings/`, `shared/src/`, and — since this record was
 written — `test/`, and relaxes `tsconfig.base.json` with
 `noUncheckedIndexedAccess: false`, `noPropertyAccessFromIndexSignature: false`,
-`exactOptionalPropertyTypes: false`, and `noImplicitOverride: false`. It
-inherits `strict`, `verbatimModuleSyntax`, and `useUnknownInCatchVariables`
+and `exactOptionalPropertyTypes: false`. It inherits `strict`,
+`noImplicitOverride`, `verbatimModuleSyntax`, and `useUnknownInCatchVariables`
 from the base. The `shared/`, `frontend/`, `backend/`, and
 `app/tsconfig.build.json` projects each compile against the strict base and sit
 outside every gate, as does the `build/esbuild/` bundle. CI runs them; the

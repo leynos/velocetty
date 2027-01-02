@@ -26,7 +26,7 @@ registerModuleMock('uuid', () => ({
 // eslint-disable-next-line unicorn/prefer-event-target -- The Electron WebContents fixture must preserve EventEmitter's `emit` behavior.
 class FakeWebContents extends EventEmitter {
   send = mock((..._args: unknown[]) => {});
-  removeAllListeners = mock(() => super.removeAllListeners());
+  override removeAllListeners = mock(() => super.removeAllListeners());
 }
 
 const createWindowStub = () => {
